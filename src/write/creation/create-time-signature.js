@@ -51,8 +51,10 @@ var createTimeSignature = function (elem, tuneNumber) {
 	} else {
 		console.log("time signature:", elem);
 	}
-	if (elem.beatChange) {
-		var tempoElem = {startChar: elem.startChar, endChar: elem.endChar, duration: [elem.beatChange.start.value], duration2: elem.beatChange.end.value, el_type: 'tempo'}
+	if (elem.constant) {
+		var leftNote = elem.constant.type === 'division' || elem.constant.from === 'simple' ? 0.25 : 0.325
+		var rightNote = elem.constant.type === 'division' || elem.constant.to === 'simple' ? 0.25 : 0.325
+		var tempoElem = {startChar: elem.startChar, endChar: elem.endChar, duration: [leftNote], duration2: rightNote, el_type: 'tempo'}
 		abselem.addFixedX(new TempoElement(tempoElem, this.tuneNumber, createNoteHead));
 	}
 

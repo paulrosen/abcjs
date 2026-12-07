@@ -123,13 +123,10 @@ var ParseHeader = function(tokenizer, warn, multilineVars, tune, tuneBuilder) {
 
 					// There is a special extension where the user can define what takes a
 					// beat if there is a change between simple and compound meter.
-					// The syntax of that is `fraction=fraction` so if that is what follows
-					// then assume that.
-					if (tokens.length === 7 && tokens[1].token === '/' && tokens[3].token === '=' && tokens[5].token === '/') {
-						var bc1 = parseFraction()
+					// The keywords 'beat' or 'division' can appear.
+					if (tokens.length === 1 && (tokens[0].token === 'beat' || tokens[0].token === 'division')) {
+						meter.constant = {type: tokens[0].token, from: meterType(multilineVars.currentMeter), to: meterType(meter)}
 						tokens.shift()
-						var bc2 = parseFraction()
-						meter.beatChange = { start: bc1, end: bc2 }
 						break;
 					}
 				}
@@ -138,6 +135,7 @@ var ParseHeader = function(tokenizer, warn, multilineVars, tune, tuneBuilder) {
 					multilineVars.default_length = totalLength < 0.75 ? 0.0625 : 0.125;
 					multilineVars.havent_set_length = false;
 				}
+				multilineVars.currentMeter = meter
 				return meter;
 			} catch (e) {
 				warn(e, line, 0);
@@ -145,6 +143,12 @@ var ParseHeader = function(tokenizer, warn, multilineVars, tune, tuneBuilder) {
 		}
 		return null;
 	};
+
+	function meterType(meter) {
+		if (meter.type === 'specified')
+			return meter.value[0].den === '4' ? 'simple' : 'compound'
+		return 'simple'
+	}
 
 	this.calcTempo = function(relTempo) {
 		var dur = 1/4;
