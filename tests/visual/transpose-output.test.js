@@ -346,6 +346,30 @@ describe("Transpose Output", function () {
 		"K:Bb\n" +
 		"=B, _B,|_B, |"
 
+	var abcAccidentalOtherOctave = "L:1/4\n" +
+		"K:D\n" +
+		"A ^G a g|"
+
+	var abcAccidentalOtherOctaveExpected = "L:1/4\n" +
+		"K:Eb\n" +
+		"B, =A, B A|"
+
+	var abcAccidentalLowOctave = "L:1/4\n" +
+		"K:F\n" +
+		"^F A =F|"
+
+	var abcAccidentalLowOctaveExpected = "L:1/4\n" +
+		"K:Bb\n" +
+		"=B, D _B,|"
+
+	var abcAccidentalMinorLowOctave = "L:1/4\n" +
+		"K:Am\n" +
+		"^G A =G|"
+
+	var abcAccidentalMinorLowOctaveExpected = "L:1/4\n" +
+		"K:C#m\n" +
+		"^B, C =B,|"
+
 	var abcDimChords = "L:1/4\n" +
 		"K:C\n" +
 		"\"Ebdim7\" C \"E°7\" C |"
@@ -476,6 +500,15 @@ E`
 
 	it("output-miss-accidental", function () {
 		outputTest(abcMissesAccidental, abcMissesAccidentalExpected, -2)
+	})
+
+	it("output-accidental-in-other-octave", function () {
+		outputTest(abcAccidentalOtherOctave, abcAccidentalOtherOctaveExpected, -11)
+	})
+
+	it("output-accidental-low-octave", function () {
+		outputTest(abcAccidentalLowOctave, abcAccidentalLowOctaveExpected, -7)
+		outputTest(abcAccidentalMinorLowOctave, abcAccidentalMinorLowOctaveExpected, -8)
 	})
 
 	it("output-dim-chords", function () {
