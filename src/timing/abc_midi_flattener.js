@@ -6,7 +6,7 @@
 
 var flatten;
 var ChordTrack = require("./chord-track");
-var pitchesToPerc = require('./pitches-to-perc');
+var pitchesToPerc = require('../synth/pitches-to-perc');
 
 (function() {
 	"use strict";
