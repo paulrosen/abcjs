@@ -142,20 +142,20 @@ var strTranspose;
 				for (var j = 0; j < pitchArray.length; j++) {
 					var note = parseNote(pitchArray[j].note, keyRoot, keyAccidentals, measureAccidentals)
 					if (note.acc)
-						measureAccidentals[note.name.toUpperCase()] = note.acc
+						measureAccidentals[note.name + note.oct] = note.acc
 					var newPitch = transposePitch(note, destinationKey, letterDistance, transposedMeasureAccidentals)
 					if (newPitch.acc)
-						transposedMeasureAccidentals[newPitch.upper] = newPitch.acc
+						transposedMeasureAccidentals[newPitch.octaveKey] = newPitch.acc
 					changes.push({note:newPitch.acc+newPitch.name, start: pitchArray[j].index, end: pitchArray[j].index+pitchArray[j].note.length})
 				}
 				if (el.gracenotes) {
 					for (var g = 0; g < el.gracenotes.length; g++) {
 						var grace = parseNote(el.gracenotes[g].name, keyRoot, keyAccidentals, measureAccidentals)
 						if (grace.acc)
-							measureAccidentals[grace.name.toUpperCase()] = grace.acc
+							measureAccidentals[grace.name + grace.oct] = grace.acc
 						var newGrace = transposePitch(grace, destinationKey, letterDistance, measureAccidentals)
 						if (newGrace.acc)
-							transposedMeasureAccidentals[newGrace.upper] = newGrace.acc
+							transposedMeasureAccidentals[newGrace.octaveKey] = newGrace.acc
 						changes.push(replaceGrace(abc, el.startChar, el.endChar, newGrace.acc + newGrace.name, g))
 					}
 				}
@@ -257,7 +257,8 @@ var strTranspose;
 					newNote.adj = note.adj - 2;
 				return transposePitch(newNote, key, letterDistance + 1, measureAccidentals)
 		}
-		if ((measureAccidentals[name] === acc || (!measureAccidentals[name] && acc === keyAcc)) && !note.courtesy)
+		var octaveKey = name + oct
+		if ((measureAccidentals[octaveKey] === acc || (!measureAccidentals[octaveKey] && acc === keyAcc)) && !note.courtesy)
 			acc = ""
 
 		switch (oct) {
@@ -274,7 +275,7 @@ var strTranspose;
 		if (oct > 4)
 			name = name.toLowerCase();
 
-		return { acc: acc, name: name, upper: name.toUpperCase() }
+		return { acc: acc, name: name, octaveKey: octaveKey }
 	}
 
 	var regPitch = /([_^=]*)([A-Ga-g])([,']*)/
@@ -298,8 +299,8 @@ var strTranspose;
 		var oct = octaves.indexOf(reg[3])
 		if (name === reg[2]) // See if it is a capital letter and subtract an octave if so.
 			oct--;
-		var currentAcc = measureAccidentals[name] || keyAccidentals[name] || "=" //  use the key accidentals if they exist, but override with the measure accidentals, and if neither of them exist, use a natural.
-		return { acc: reg[1], name: name, pitch: pos, oct: oct, adj: calcAdjustment(reg[1], keyAccidentals[name], measureAccidentals[name]), courtesy: reg[1] === currentAcc }
+		var currentAcc = measureAccidentals[name + oct] || keyAccidentals[name] || "=" //  use the key accidentals if they exist, but override with the measure accidentals, and if neither of them exist, use a natural.
+		return { acc: reg[1], name: name, pitch: pos, oct: oct, adj: calcAdjustment(reg[1], keyAccidentals[name], measureAccidentals[name + oct]), courtesy: reg[1] === currentAcc }
 	}
 
 	function findNotes(abc, start, end) {
