@@ -120,8 +120,18 @@ var ParseHeader = function(tokenizer, warn, multilineVars, tune, tuneBuilder) {
 						mv.den = ret.den;
 					meter.value.push(mv);
 					if (tokens.length === 0) break;
-					//var tok = tokens.shift();
-					//if (tok.token !== '+') throw "Extra characters in M: line";
+
+					// There is a special extension where the user can define what takes a
+					// beat if there is a change between simple and compound meter.
+					// The syntax of that is `fraction=fraction` so if that is what follows
+					// then assume that.
+					if (tokens.length === 7 && tokens[1].token === '/' && tokens[3].token === '=' && tokens[5].token === '/') {
+						var bc1 = parseFraction()
+						tokens.shift()
+						var bc2 = parseFraction()
+						meter.beatChange = { start: bc1, end: bc2 }
+						break;
+					}
 				}
 
 				if (multilineVars.havent_set_length === true) {
