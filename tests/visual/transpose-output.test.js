@@ -474,6 +474,16 @@ E`
 		outputTest(abcDorWithSpaceExpected, abcDorWithSpace, 1)
 	})
 
+	it("preserves full mode names when transposing key signatures", function () {
+		outputTest("X:1\nL:1/4\nK:G dorian\nA B c|\n",
+			"X:1\nL:1/4\nK:F# dorian\nG A B|\n", -1)
+	})
+
+	it("preserves a full mode name without a space", function () {
+		outputTest("X:1\nL:1/4\nK:GDorian\nA B c|\n",
+			"X:1\nL:1/4\nK:F#Dorian\nG A B|\n", -1)
+	})
+
 	it("output-miss-accidental", function () {
 		outputTest(abcMissesAccidental, abcMissesAccidentalExpected, -2)
 	})
