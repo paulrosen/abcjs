@@ -217,6 +217,18 @@ function setUpperAndLowerTempoElement(positionY, element) {
 			if (child.pitch2 !== undefined)
 				child.pitch2 += tempoPitch;
 		}
+		if (element.note2) {
+			element.note2.top = tempoPitch;
+			element.note2.bottom = tempoPitch;
+			for (var i = 0; i < element.note2.children.length; i++) {
+				var child = element.note2.children[i];
+				child.top += tempoPitch;
+				child.bottom += tempoPitch;
+				child.pitch += tempoPitch;
+				if (child.pitch2 !== undefined)
+					child.pitch2 += tempoPitch;
+			}
+		}
 	}
 }
 

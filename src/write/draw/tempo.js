@@ -27,12 +27,21 @@ function drawTempo(renderer, params) {
 		for (var i = 0; i < params.note.children.length; i++)
 			drawRelativeElement(renderer, params.note.children[i], x);
 		x += (params.note.w + 5);
-		var str = "= " + params.tempo.bpm;
+		var str = "="
+		if (params.tempo.bpm)
+			str += ' ' + params.tempo.bpm;
 		text = renderText(renderer, { x: x, y: y, text: str, type: 'tempofont', klass: 'abcjs-tempo', anchor: "start", noClass: true, name: "beats" });
 		size = renderer.controller.getTextSize.calc(str, 'tempofont', 'tempo', text);
 		var postWidth = size.width;
 		var charWidth2 = postWidth / str.length; // Just get some average number to increase the spacing.
 		x += postWidth + charWidth2;
+		if (params.note2) {
+			x -= charWidth2/2 // we don't want as much extra spacing when it is a note
+			params.note2.setX(x);
+			for (var i = 0; i < params.note2.children.length; i++)
+				drawRelativeElement(renderer, params.note2.children[i], x);
+			x += (params.note2.w + 5);
+		}
 	}
 	if (params.tempo.postString) {
 		renderText(renderer, { x: x, y: y, text: params.tempo.postString, type: 'tempofont', klass: 'abcjs-tempo', anchor: "start", noClass: true, name: "post" }, true);

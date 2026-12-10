@@ -263,6 +263,7 @@ AbstractEngraver.prototype.createABCVoice = function (abcline, tempo, s, v, isSi
 				if (!this.tempoSet && tempo && !tempo.suppress) {
 					this.tempoSet = true;
 					var tempoElement = new AbsoluteElement(tempo, 0, 0, "tempo", this.tuneNumber, {});
+					// For the initial tempo indicator
 					tempoElement.addFixedX(new TempoElement(tempo, this.tuneNumber, createNoteHead));
 					voice.addChild(tempoElement);
 				}
@@ -349,6 +350,7 @@ AbstractEngraver.prototype.createABCElement = function (isFirstStaff, isSingleLi
 			elemset[0] = abselem;
 			break;
 		case "tempo":
+			// For changing the tempo mid-tune
 			// MAE 20 Nov 2025 For %%printtempo after initial header
 			var abselem3 = new AbsoluteElement(elem, 0, 0, 'tempo', this.tuneNumber);
 			if (!elem.suppress){

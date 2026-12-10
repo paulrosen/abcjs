@@ -13,7 +13,11 @@ var TempoElement = function TempoElement(tempo, tuneNumber, createNoteHead) {
 	this.tempoHeightAbove = this.totalHeightInPitches;
 	this.pitch = undefined; // This will be set later
 	if (this.tempo.duration && !this.tempo.suppressBpm) {
-		this.note = this.createNote(createNoteHead, tempo, tuneNumber);
+		var duration = tempo.duration[0]; // TODO when multiple durations
+		this.note = this.createNote(createNoteHead, tempo, duration, tuneNumber);
+	}
+	if (this.tempo.duration2 && !this.tempo.suppressBpm) {
+		this.note2 = this.createNote(createNoteHead, tempo, this.tempo.duration2, tuneNumber);
 	}
 };
 
@@ -21,9 +25,8 @@ TempoElement.prototype.setX = function (x) {
 	this.x = x;
 };
 
-TempoElement.prototype.createNote = function (createNoteHead, tempo, tuneNumber) {
+TempoElement.prototype.createNote = function (createNoteHead, tempo, duration, tuneNumber) {
 	var temposcale = 0.75;
-	var duration = tempo.duration[0]; // TODO when multiple durations
 	var absElem = new AbsoluteElement(tempo, duration, 1, 'tempo', tuneNumber);
 	// There aren't an infinite number of note values, but we are passed a float, so just in case something is off upstream,
 	// merge all of the in between points.

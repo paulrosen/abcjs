@@ -24,7 +24,7 @@ THE SOFTWARE.
 var version = require('./version');
 var animation = require('./src/api/abc_animation');
 var tuneBook = require('./src/api/abc_tunebook');
-var sequence = require('./src/synth/abc_midi_sequencer');
+var sequence = require('./src/timing/abc_midi_sequencer');
 var strTranspose = require('./src/str/output');
 
 var abcjs = {};
@@ -58,7 +58,7 @@ var supportsAudio = require('./src/synth/supports-audio');
 var playEvent = require('./src/synth/play-event');
 var SynthController = require('./src/synth/synth-controller');
 var getMidiFile = require('./src/synth/get-midi-file');
-var midiRenderer = require('./src/synth/abc_midi_renderer');
+var midiRenderer = require('./src/midi/abc_midi_renderer');
 
 abcjs.synth = {
 	CreateSynth: CreateSynth,
@@ -72,7 +72,7 @@ abcjs.synth = {
 	supportsAudio: supportsAudio,
 	playEvent: playEvent,
 	getMidiFile: getMidiFile,
-	sequence: sequence,
+	sequence: sequence, // This is for unit testing
 	midiRenderer: midiRenderer,
 };
 

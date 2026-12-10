@@ -107,7 +107,7 @@ var Repeats = require("./repeats");
 		if (options.qpm)
 			qpm = parseInt(options.qpm, 10);
 		else if (abctune.metaText.tempo)
-			qpm = interpretTempo(abctune.metaText.tempo, abctune.getBeatLength());
+			qpm = interpretTempo(abctune.metaText.tempo, abctune.getBeatLength(), 60);
 		else if (options.defaultQpm)
 			qpm = options.defaultQpm;
 		else
@@ -308,7 +308,7 @@ var Repeats = require("./repeats");
 									}
 									break;
 								case "tempo":
-									qpm = interpretTempo(elem, abctune.getBeatLength());
+									qpm = interpretTempo(elem, abctune.getBeatLength(), qpm);
 									voices[voiceNumber].push({ el_type: 'tempo', qpm: qpm, timing: durationCounter[voiceNumber] });
 									tempoChanges[''+durationCounter[voiceNumber]] = { el_type: 'tempo', qpm: qpm, timing: durationCounter[voiceNumber] };
 									break;
@@ -609,12 +609,12 @@ var Repeats = require("./repeats");
 		return staff[voiceNumber].title.join(" ");
 	}
 
-	function interpretTempo(element, beatLength) {
+	function interpretTempo(element, beatLength, currentTempo) {
 		var duration = 1/4;
 		if (element.duration) {
 			duration = element.duration[0];
 		}
-		var bpm = 60;
+		var bpm = currentTempo;
 		if (element.bpm) {
 			bpm = element.bpm;
 		}

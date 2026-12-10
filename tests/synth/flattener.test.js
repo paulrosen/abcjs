@@ -7907,6 +7907,54 @@ D4 :|
 		"totalDuration":4
 	}
 
+	var abcTempoChangeNote = "X: 1\n" +
+		"%%staffwidth 400\n" +
+		"M: 4/4\n" +
+		"L: 1/4\n" +
+		"Q:1/4=80\n" +
+		"K: C\n" +
+		"V: treble\n" +
+		'"C5"CDEF|[M:6/8 beat]G3/2A3/2|\n' +
+		"M:2/4 beat\n" + // TODO-PER: if this is done inline, then it appears only on the right side of the line before it.
+		"Bc|[M:6/8 division]de/ fg/|[M:2/2 beat]a2 b2||\n" +
+		"M: 4/4\n" + // TODO-PER: if this is lower then the first time sig for the bass is 2/4
+		"V: bass\n" +
+		"K: C clef=bass\n" +
+		'z/C,D,E,z/|[M:6/8]G,/F,/G,/A,B,/|\n' +
+		"M:2/4\n" +
+		"z/B,C/|[M:6/8]D,E,/ F,G,/|[M:2/2]A,2B,A,||\n"
+
+
+	var expectedTempoChangeNoteVisual = [
+		'tempo 0', '4', '4',
+		'tempo 1', 'noteheads.quarter', 'stem', '= 80',
+		'tempo 2', '6', '8', 'noteheads.quarter', 'stem', '=', 'dots.dot', 'noteheads.quarter', 'stem',
+		'tempo 3', '4', '4',
+		'tempo 4', '6', '8',
+		'tempo 5', '2', '4', 'dots.dot', 'noteheads.quarter', 'stem', '=', 'noteheads.quarter', 'stem',
+		'tempo 6', '6', '8', 'noteheads.quarter', 'stem', '=', 'noteheads.quarter', 'stem',
+		'tempo 7', '2', '2', 'dots.dot', 'noteheads.quarter', 'stem', '=', 'dots.dot', 'noteheads.quarter', 'stem',
+		'tempo 8', '2', '4',
+		'tempo 9', '6', '8',
+		'tempo 10', '2', '2'
+	]
+
+	var expectedTempoChangeNoteFlattener = {
+		"tempo":80,
+		"instrument":0,
+		"tracks":[
+			[
+				{"cmd":"program","channel":0,"instrument":0},
+			],
+			[
+				{"cmd":"program","channel":1,"instrument":0},
+			],
+			[
+				{"cmd":"program","channel":2,"instrument":0},
+			]
+		],
+		"totalDuration":4
+	}
 	//////////////////////////////////////////////////////////
 
 
@@ -8144,33 +8192,29 @@ D4 :|
 		doFlattenTest(abcNoStartRepeatRepeat, expectedNoStartRepeatRepeat);
 	})
 
+	it("tempo-change-note", function() {
+		var visualObj = abcjs.renderAbc("paper", abcTempoChangeNote, {add_classes:true});
+		var tempos = document.querySelectorAll('#paper [data-name="tempo"],#paper [data-name="staff-extra time-signature"]')
+		var visual = []
+		for (var i = 0; i < tempos.length; i++) {
+			visual.push("tempo "+i)
+			for (var j = 0; j < tempos[i].children.length; j++) {
+				var el = tempos[i].children[j]
+				if (el.tagName.toLowerCase() === 'path')
+					visual.push(el.getAttribute('data-name'))
+				else
+					visual.push(el.children[0].innerHTML)
+			}
+		}
+		console.log(visual)
+		chai.assert.deepStrictEqual(visual,expectedTempoChangeNoteVisual, "tempo change visual")
+
+		doFlattenTest(abcTempoChangeNote, expectedTempoChangeNoteFlattener);
+	})
+
 })
 
 //////////////////////////////////////////////////////////
-
-function doFlattenTest(abc, expected, options) {
-	var visualObj = abcjs.renderAbc("paper", abc, {});
-	var flatten = visualObj[0].setUpAudio(options);
-	//play(visualObj[0])
-	console.log(JSON.stringify(flatten))
-	chai.assert.equal(flatten.tempo, expected.tempo, "Tempo")
-	chai.assert.equal(flatten.tracks.length, expected.tracks.length, "Number of Tracks")
-	chai.assert.equal(flatten.totalDuration, expected.totalDuration, "Total Duration")
-	for (var i = 0; i < expected.tracks.length; i++) {
-		chai.assert.equal(flatten.tracks[i].length, expected.tracks[i].length, "length of track "+i)
-		for (var j = 0; j < expected.tracks[i].length; j++) {
-			var msg = "trk: " + i + " ev: " + j + "\nrcv: " + JSON.stringify(flatten.tracks[i][j]) + "\n" +
-				"exp: " + JSON.stringify(expected.tracks[i][j]) + "\n";
-			// TODO-PER: There are too many changes from adding start and end char, so just ignore them at least for now - they aren't what needs to be tested here anyway.
-			var t = flatten.tracks[i][j]
-			if (t.startChar)
-				delete t.startChar;
-			if (t.endChar)
-				delete t.endChar;
-			chai.assert.deepStrictEqual(t,expected.tracks[i][j], msg)
-		}
-	}
-}
 
 function play(visualObj) {
 	var midiBuffer = new abcjs.synth.CreateSynth();

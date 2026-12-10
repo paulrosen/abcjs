@@ -3,6 +3,8 @@
 var AbsoluteElement = require('./elements/absolute-element');
 var glyphs = require('./glyphs');
 var RelativeElement = require('./elements/relative-element');
+var TempoElement = require('./elements/tempo-element');
+var createNoteHead = require('./create-note-head');
 
 var createTimeSignature = function (elem, tuneNumber) {
 	elem.el_type = "timeSignature";
@@ -49,6 +51,13 @@ var createTimeSignature = function (elem, tuneNumber) {
 	} else {
 		console.log("time signature:", elem);
 	}
+	if (elem.constant) {
+		var leftNote = elem.constant.type === 'division' || elem.constant.from === 'simple' ? 0.25 : 0.325
+		var rightNote = elem.constant.type === 'division' || elem.constant.to === 'simple' ? 0.25 : 0.325
+		var tempoElem = {startChar: elem.startChar, endChar: elem.endChar, duration: [leftNote], duration2: rightNote, el_type: 'tempo'}
+		abselem.addFixedX(new TempoElement(tempoElem, tuneNumber, createNoteHead));
+	}
+
 	return abselem;
 };
 

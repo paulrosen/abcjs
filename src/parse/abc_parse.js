@@ -10,10 +10,12 @@ var chordGrid = require('./chord-grid');
 
 var Tune = require('../data/abc_tune');
 var TuneBuilder = require('../parse/tune-builder');
+var addTuneTimings = require("../timing/tune-timings");
 
 var Parse = function() {
 	"use strict";
 	var tune = new Tune();
+	addTuneTimings(tune)
 	var tuneBuilder = new TuneBuilder(tune);
 	var tokenizer;
 	var wordsContinuation = '';

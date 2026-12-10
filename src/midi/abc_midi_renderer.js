@@ -1,6 +1,6 @@
 //    abc_midi_renderer.js: Create the actual format for the midi.
 
-var centsToFactor = require("./cents-to-factor");
+var centsToFactor = require("../synth/cents-to-factor");
 var rendererFactory;
 
 (function() {
