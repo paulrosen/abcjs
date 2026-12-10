@@ -61,7 +61,8 @@ var strTranspose;
 			var match = segment.match(/^( *)([A-G])([#b]?)( ?)(\w*)/)
 			if (match) {
 				var start = count + 2 + match[1].length // move past the 'K:' and optional white space
-				var mode = isLegalMode(match[5]) ? match[5]: ''
+				// Match the parser's mode prefix but preserve the source spelling.
+				var mode = isLegalMode(match[5].slice(0, 3)) ? match[5] : ''
 				var key = match[2] + match[3] + match[4] + mode // key name, accidental, optional space, and mode
 				var destinationKey = newKey({ root: match[2], acc: match[3], mode: mode }, steps)
 				var dest = destinationKey.root + destinationKey.acc + match[4] + destinationKey.mode
