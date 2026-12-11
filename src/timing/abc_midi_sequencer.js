@@ -7,6 +7,7 @@ var Repeats = require("./repeats");
 (function() {
 	"use strict";
 
+	var initialMeasureLength = 0;
 	var measureLength = 1; // This should be set by the meter, but just in case that is missing, we'll take a guess.
 	// The abc is provided to us line by line. It might have repeats in it. We want to rearrange the elements to
 	// be an array of voices with all the repeats embedded, and no lines. Then it is trivial to go through the events
@@ -519,12 +520,12 @@ var Repeats = require("./repeats");
 						// If it is the last measure of intro, subtract the pickups.
 						if (pickups === 0 || w < drumIntro-1) {
 							voices[vv].splice(insertPoint, 0, 
-								{el_type: "note", rest: {type: "rest"}, duration: measureLength},
+								{el_type: "note", rest: {type: "rest"}, duration: initialMeasureLength},
 								{ el_type: "bar" }
 							);
 							insertPoint += 2
 						} else {
-							voices[vv].splice(insertPoint++, 0, {el_type: "note", rest: {type: "rest"}, duration: measureLength-pickups});
+							voices[vv].splice(insertPoint++, 0, {el_type: "note", rest: {type: "rest"}, duration: initialMeasureLength-pickups});
 						}
 					}
 					if (drumOffAfterIntro) {
@@ -650,6 +651,8 @@ var Repeats = require("./repeats");
 				meter = { el_type: 'meter' };
 				measureLength = 1
 		}
+		if (!initialMeasureLength)
+			initialMeasureLength = measureLength
 		return meter;
 	}
 

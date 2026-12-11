@@ -43,7 +43,7 @@ THE SOFTWARE.
 var version = __webpack_require__(/*! ./version */ "./version.js");
 var animation = __webpack_require__(/*! ./src/api/abc_animation */ "./src/api/abc_animation.js");
 var tuneBook = __webpack_require__(/*! ./src/api/abc_tunebook */ "./src/api/abc_tunebook.js");
-var sequence = __webpack_require__(/*! ./src/synth/abc_midi_sequencer */ "./src/synth/abc_midi_sequencer.js");
+var sequence = __webpack_require__(/*! ./src/timing/abc_midi_sequencer */ "./src/timing/abc_midi_sequencer.js");
 var strTranspose = __webpack_require__(/*! ./src/str/output */ "./src/str/output.js");
 var abcjs = {};
 abcjs.signature = "abcjs-basic v" + version;
@@ -70,7 +70,7 @@ var supportsAudio = __webpack_require__(/*! ./src/synth/supports-audio */ "./src
 var playEvent = __webpack_require__(/*! ./src/synth/play-event */ "./src/synth/play-event.js");
 var SynthController = __webpack_require__(/*! ./src/synth/synth-controller */ "./src/synth/synth-controller.js");
 var getMidiFile = __webpack_require__(/*! ./src/synth/get-midi-file */ "./src/synth/get-midi-file.js");
-var midiRenderer = __webpack_require__(/*! ./src/synth/abc_midi_renderer */ "./src/synth/abc_midi_renderer.js");
+var midiRenderer = __webpack_require__(/*! ./src/midi/abc_midi_renderer */ "./src/midi/abc_midi_renderer.js");
 abcjs.synth = {
   CreateSynth: CreateSynth,
   instrumentIndexToName: instrumentIndexToName,
@@ -84,6 +84,7 @@ abcjs.synth = {
   playEvent: playEvent,
   getMidiFile: getMidiFile,
   sequence: sequence,
+  // This is for unit testing
   midiRenderer: midiRenderer
 };
 abcjs['Editor'] = __webpack_require__(/*! ./src/edit/abc_editor */ "./src/edit/abc_editor.js");
@@ -1287,10 +1288,7 @@ module.exports = {
 
 //    abc_tune.js: a computer usable internal structure representing one tune.
 
-var parseCommon = __webpack_require__(/*! ../parse/abc_common */ "./src/parse/abc_common.js");
 var spacing = __webpack_require__(/*! ../write/helpers/spacing */ "./src/write/helpers/spacing.js");
-var sequence = __webpack_require__(/*! ../synth/abc_midi_sequencer */ "./src/synth/abc_midi_sequencer.js");
-var flatten = __webpack_require__(/*! ../synth/abc_midi_flattener */ "./src/synth/abc_midi_flattener.js");
 var delineTune = __webpack_require__(/*! ./deline-tune */ "./src/data/deline-tune.js");
 
 /**
@@ -1407,12 +1405,6 @@ var Tune = function Tune() {
     var meter = this.getMeterFraction();
     return meter.num / meter.den;
   };
-  this.getTotalTime = function () {
-    return this.totalTime;
-  };
-  this.getTotalBeats = function () {
-    return this.totalBeats;
-  };
   this.millisecondsPerMeasure = function (bpmOverride) {
     var bpm;
     if (bpmOverride) {
@@ -1506,300 +1498,6 @@ var Tune = function Tune() {
     }
     return null;
   };
-  function addVerticalInfo(timingEvents) {
-    // Add vertical info to the bar events: put the next event's top, and the event after the next measure's top.
-    var lastBarTop;
-    var lastBarBottom;
-    var lastEventTop;
-    var lastEventBottom;
-    for (var e = timingEvents.length - 1; e >= 0; e--) {
-      var ev = timingEvents[e];
-      if (ev.type === 'bar') {
-        ev.top = lastEventTop;
-        ev.nextTop = lastBarTop;
-        lastBarTop = lastEventTop;
-        ev.bottom = lastEventBottom;
-        ev.nextBottom = lastBarBottom;
-        lastBarBottom = lastEventBottom;
-      } else if (ev.type === 'event') {
-        lastEventTop = ev.top;
-        lastEventBottom = ev.top + ev.height;
-      }
-    }
-  }
-  function makeSortedArray(hash) {
-    var arr = [];
-    for (var k in hash) {
-      if (hash.hasOwnProperty(k)) arr.push(hash[k]);
-    }
-    arr = arr.sort(function (a, b) {
-      var diff = a.milliseconds - b.milliseconds;
-      // if the events have the same time, make sure a bar comes before a note
-      if (diff !== 0) {
-        return diff;
-      } else {
-        return a.type === "bar" ? -1 : 1;
-      }
-    });
-    return arr;
-  }
-  this.addElementToEvents = function (eventHash, element, voiceTimeMilliseconds, top, height, line, measureNumber, timeDivider, isTiedState, nextIsBar) {
-    if (element.hint) return {
-      isTiedState: undefined,
-      duration: 0
-    };
-    var realDuration = element.durationClass ? element.durationClass : element.duration;
-    if (element.abcelem.rest && element.abcelem.rest.type === "spacer") realDuration = 0;
-    if (realDuration > 0) {
-      var es = [];
-      // If there is an invisible rest, then there are not elements, so don't push a null one.
-      for (var i = 0; i < element.elemset.length; i++) {
-        if (element.elemset[i] !== null) es.push(element.elemset[i]);
-      }
-      var isTiedToNext = element.startTie;
-      if (isTiedState !== undefined) {
-        eventHash["event" + isTiedState].elements.push(es); // Add the tied note to the first note that it is tied to
-        if (nextIsBar) {
-          if (!eventHash["event" + voiceTimeMilliseconds]) {
-            eventHash["event" + voiceTimeMilliseconds] = {
-              type: "event",
-              milliseconds: voiceTimeMilliseconds,
-              line: line,
-              measureNumber: measureNumber,
-              top: top,
-              height: height,
-              left: null,
-              width: 0,
-              elements: [],
-              startChar: null,
-              endChar: null,
-              startCharArray: [],
-              endCharArray: []
-            };
-          }
-          eventHash["event" + voiceTimeMilliseconds].measureStart = true;
-          nextIsBar = false;
-        }
-        if (!isTiedToNext) isTiedState = undefined;
-      } else {
-        // the last note wasn't tied.
-        if (!eventHash["event" + voiceTimeMilliseconds]) {
-          eventHash["event" + voiceTimeMilliseconds] = {
-            type: "event",
-            milliseconds: voiceTimeMilliseconds,
-            line: line,
-            measureNumber: measureNumber,
-            top: top,
-            height: height,
-            left: element.x,
-            width: element.w,
-            elements: [es],
-            startChar: element.abcelem.startChar,
-            endChar: element.abcelem.endChar,
-            startCharArray: [element.abcelem.startChar],
-            endCharArray: [element.abcelem.endChar],
-            midiPitches: element.abcelem.midiPitches ? parseCommon.cloneArray(element.abcelem.midiPitches) : []
-          };
-          if (element.abcelem.midiGraceNotePitches) eventHash["event" + voiceTimeMilliseconds].midiGraceNotePitches = parseCommon.cloneArray(element.abcelem.midiGraceNotePitches);
-        } else {
-          // If there is more than one voice then two notes can fall at the same time. Usually they would be lined up in the same place, but if it is a whole rest, then it is placed funny. In any case, the left most element wins.
-          if (eventHash["event" + voiceTimeMilliseconds].left) eventHash["event" + voiceTimeMilliseconds].left = Math.min(eventHash["event" + voiceTimeMilliseconds].left, element.x);else eventHash["event" + voiceTimeMilliseconds].left = element.x;
-          eventHash["event" + voiceTimeMilliseconds].elements.push(es);
-          eventHash["event" + voiceTimeMilliseconds].startCharArray.push(element.abcelem.startChar);
-          eventHash["event" + voiceTimeMilliseconds].endCharArray.push(element.abcelem.endChar);
-          if (eventHash["event" + voiceTimeMilliseconds].startChar === null) eventHash["event" + voiceTimeMilliseconds].startChar = element.abcelem.startChar;
-          if (eventHash["event" + voiceTimeMilliseconds].endChar === null) eventHash["event" + voiceTimeMilliseconds].endChar = element.abcelem.endChar;
-          if (element.abcelem.midiPitches && element.abcelem.midiPitches.length) {
-            if (!eventHash["event" + voiceTimeMilliseconds].midiPitches) eventHash["event" + voiceTimeMilliseconds].midiPitches = [];
-            for (var i = 0; i < element.abcelem.midiPitches.length; i++) {
-              eventHash["event" + voiceTimeMilliseconds].midiPitches.push(element.abcelem.midiPitches[i]);
-            }
-          }
-          if (element.abcelem.midiGraceNotePitches && element.abcelem.midiGraceNotePitches.length) {
-            if (!eventHash["event" + voiceTimeMilliseconds].midiGraceNotePitches) eventHash["event" + voiceTimeMilliseconds].midiGraceNotePitches = [];
-            for (var j = 0; j < element.abcelem.midiGraceNotePitches.length; j++) {
-              eventHash["event" + voiceTimeMilliseconds].midiGraceNotePitches.push(element.abcelem.midiGraceNotePitches[j]);
-            }
-          }
-        }
-        if (nextIsBar) {
-          eventHash["event" + voiceTimeMilliseconds].measureStart = true;
-          nextIsBar = false;
-        }
-        // TODO-PER: There doesn't seem to be a harm in letting ties be two different notes and it fixes a bug when a tie goes to a new line. If there aren't other problems with this change, then the variable can be removed completely. 
-        // if (isTiedToNext)
-        // 	isTiedState = voiceTimeMilliseconds;
-      }
-    }
-
-    return {
-      isTiedState: isTiedState,
-      duration: realDuration / timeDivider,
-      nextIsBar: nextIsBar || element.type === 'bar'
-    };
-  };
-  this.makeVoicesArray = function () {
-    // First make a new array that is arranged by voice so that the repeats that span different lines are handled correctly.
-    var voicesArr = [];
-    var measureNumber = [];
-    var tempos = {};
-    for (var line = 0; line < this.engraver.staffgroups.length; line++) {
-      var group = this.engraver.staffgroups[line];
-      if (group && group.staffs && group.staffs.length > 0) {
-        var firstStaff = group.staffs[0];
-        var middleC = firstStaff.absoluteY;
-        var top = middleC - firstStaff.top * spacing.STEP;
-        var lastStaff = group.staffs[group.staffs.length - 1];
-        middleC = lastStaff.absoluteY;
-        var bottom = middleC - lastStaff.bottom * spacing.STEP;
-        var height = bottom - top;
-        var voices = group.voices;
-        for (var v = 0; v < voices.length; v++) {
-          if (voices[v].staff && voices[v].staff.isTabStaff) continue;
-          var noteFound = false;
-          if (!voicesArr[v]) voicesArr[v] = [];
-          if (measureNumber[v] === undefined) measureNumber[v] = 0;
-          var elements = voices[v].children;
-          for (var elem = 0; elem < elements.length; elem++) {
-            if (elements[elem].type === "tempo") tempos[measureNumber[v]] = this.getBpm(elements[elem].abcelem);
-            voicesArr[v].push({
-              top: top,
-              height: height,
-              line: group.line,
-              measureNumber: measureNumber[v],
-              elem: elements[elem]
-            });
-            if (elements[elem].type === 'bar' && noteFound)
-              // Count the measures by counting the bar lines, but skip a bar line that appears at the left of the music, before any notes.
-              measureNumber[v]++;
-            if (elements[elem].type === 'note' || elements[elem].type === 'rest') noteFound = true;
-          }
-        }
-      }
-    }
-    this.tempoLocations = tempos; // This should be passed back, but the function is accessible publicly so that would break the interface.
-    return voicesArr;
-  };
-  this.setupEvents = function (startingDelay, timeDivider, startingBpm, warp) {
-    if (!warp) warp = 1;
-    var timingEvents = [];
-    var eventHash = {};
-    // The time is the number of seconds from the beginning of the piece.
-    // The units we are scanning are in notation units (i.e. 0.25 is a quarter note)
-    var time = startingDelay;
-    var isTiedState;
-    var nextIsBar = true;
-    var voices = this.makeVoicesArray();
-    var maxVoiceTimeMilliseconds = 0;
-    for (var v = 0; v < voices.length; v++) {
-      var voiceTime = time;
-      var voiceTimeMilliseconds = Math.round(voiceTime * 1000);
-      var startingRepeatElem = 0;
-      var endingRepeatElem = -1;
-      var elements = voices[v];
-      var bpm = startingBpm;
-      timeDivider = this.getBeatLength() * bpm / 60;
-      var tempoDone = -1;
-      for (var elem = 0; elem < elements.length; elem++) {
-        var thisMeasure = elements[elem].measureNumber;
-        if (tempoDone !== thisMeasure && this.tempoLocations[thisMeasure]) {
-          bpm = this.tempoLocations[thisMeasure];
-          timeDivider = warp * this.getBeatLength() * bpm / 60;
-          tempoDone = thisMeasure;
-        }
-        var element = elements[elem].elem;
-        var ret = this.addElementToEvents(eventHash, element, voiceTimeMilliseconds, elements[elem].top, elements[elem].height, elements[elem].line, elements[elem].measureNumber, timeDivider, isTiedState, nextIsBar);
-        isTiedState = ret.isTiedState;
-        nextIsBar = ret.nextIsBar;
-        voiceTime += ret.duration;
-        var lastHash;
-        if (element.duration > 0 && eventHash["event" + voiceTimeMilliseconds])
-          // This won't exist if this is the end of a tie.
-          lastHash = "event" + voiceTimeMilliseconds;
-        voiceTimeMilliseconds = Math.round(voiceTime * 1000);
-        if (element.type === 'bar') {
-          var barType = element.abcelem.type;
-          var endRepeat = barType === "bar_right_repeat" || barType === "bar_dbl_repeat";
-          var startEnding = element.abcelem.startEnding === '1';
-          var startRepeat = barType === "bar_left_repeat" || barType === "bar_dbl_repeat" || barType === "bar_right_repeat";
-          if (endRepeat) {
-            // Force the end of the previous note to the position of the measure - the cursor won't go past the end repeat
-            if (elem > 0) {
-              eventHash[lastHash].endX = element.x;
-            }
-            if (endingRepeatElem === -1) endingRepeatElem = elem;
-            var lastVoiceTimeMilliseconds = 0;
-            tempoDone = -1;
-            for (var el2 = startingRepeatElem; el2 < endingRepeatElem; el2++) {
-              thisMeasure = elements[el2].measureNumber;
-              if (tempoDone !== thisMeasure && this.tempoLocations[thisMeasure]) {
-                bpm = this.tempoLocations[thisMeasure];
-                timeDivider = warp * this.getBeatLength() * bpm / 60;
-                tempoDone = thisMeasure;
-              }
-              var element2 = elements[el2].elem;
-              ret = this.addElementToEvents(eventHash, element2, voiceTimeMilliseconds, elements[el2].top, elements[el2].height, elements[el2].line, elements[el2].measureNumber, timeDivider, isTiedState, nextIsBar);
-              isTiedState = ret.isTiedState;
-              nextIsBar = ret.nextIsBar;
-              voiceTime += ret.duration;
-              lastVoiceTimeMilliseconds = voiceTimeMilliseconds;
-              voiceTimeMilliseconds = Math.round(voiceTime * 1000);
-            }
-            if (eventHash["event" + lastVoiceTimeMilliseconds])
-              // This won't exist if it is the beginning of the next line. That's ok because we will just count the end of the last line as the end.
-              eventHash["event" + lastVoiceTimeMilliseconds].endX = elements[endingRepeatElem].elem.x;
-            nextIsBar = true;
-            endingRepeatElem = -1;
-          }
-          if (startEnding) endingRepeatElem = elem;
-          if (startRepeat) startingRepeatElem = elem;
-        }
-      }
-      maxVoiceTimeMilliseconds = Math.max(maxVoiceTimeMilliseconds, voiceTimeMilliseconds);
-    }
-    // now we have all the events, but if there are multiple voices then there may be events out of order or duplicated, so normalize it.
-    timingEvents = makeSortedArray(eventHash);
-    addVerticalInfo(timingEvents);
-    addEndPoints(this.lines, timingEvents);
-    timingEvents.push({
-      type: "end",
-      milliseconds: maxVoiceTimeMilliseconds
-    });
-    this.addUsefulCallbackInfo(timingEvents, bpm * warp);
-    return timingEvents;
-  };
-  this.addUsefulCallbackInfo = function (timingEvents, bpm) {
-    var millisecondsPerMeasure = this.millisecondsPerMeasure(bpm);
-    for (var i = 0; i < timingEvents.length; i++) {
-      var ev = timingEvents[i];
-      ev.millisecondsPerMeasure = millisecondsPerMeasure;
-    }
-  };
-  function skipTies(elements, index) {
-    while (index < elements.length && elements[index].left === null) {
-      index++;
-    }
-    return elements[index];
-  }
-  function addEndPoints(lines, elements) {
-    if (elements.length < 1) return;
-    for (var i = 0; i < elements.length - 1; i++) {
-      var el = elements[i];
-      var next = skipTies(elements, i + 1);
-      if (el.left !== null) {
-        // If there is no left element that is because this is a tie so it should be skipped.
-        var endX = next && el.top === next.top ? next.left : lines[el.line].staffGroup.w;
-        // If this is already set, it is because the notes aren't sequential here, like the next thing is a repeat bar line.
-        // In that case, the right-most position is passed in. There could still be an intervening note in another voice, so always look for the closest position.
-        // If there is a repeat that stays on the same line, the endX set above won't be right because the next note will be before. In that case, use the endX that was calculated.
-        if (el.endX !== undefined) {
-          if (endX > el.left) el.endX = Math.min(el.endX, endX);
-        } else el.endX = endX;
-      }
-    }
-    var lastEl = elements[elements.length - 1];
-    lastEl.endX = lines[lastEl.line].staffGroup.w;
-  }
   this.getBpm = function (tempo) {
     var bpm;
     if (!tempo) tempo = this.metaText ? this.metaText.tempo : null;
@@ -1818,44 +1516,6 @@ var Tune = function Tune() {
       }
     }
     return bpm;
-  };
-  this.setTiming = function (bpm, measuresOfDelay) {
-    measuresOfDelay = measuresOfDelay || 0;
-    if (!this.engraver || !this.engraver.staffgroups) {
-      console.log("setTiming cannot be called before the tune is drawn.");
-      this.noteTimings = [];
-      return this.noteTimings;
-    }
-    var tempo = this.metaText ? this.metaText.tempo : null;
-    var naturalBpm = this.getBpm(tempo);
-    var warp = 1;
-    if (bpm) {
-      if (tempo) warp = bpm / naturalBpm;
-    } else bpm = naturalBpm;
-
-    // Calculate the basic midi data. We only care about the qpm variable here.
-    //this.setUpAudio({qpm: bpm});
-
-    var beatLength = this.getBeatLength();
-    var beatsPerSecond = bpm / 60;
-    var measureLength = this.getBarLength();
-    var startingDelay = measureLength / beatLength * measuresOfDelay / beatsPerSecond;
-    if (startingDelay) startingDelay -= this.getPickupLength() / beatLength / beatsPerSecond;
-    var timeDivider = beatLength * beatsPerSecond;
-    this.noteTimings = this.setupEvents(startingDelay, timeDivider, bpm, warp);
-    if (this.noteTimings.length > 0) {
-      this.totalTime = this.noteTimings[this.noteTimings.length - 1].milliseconds / 1000;
-      this.totalBeats = this.totalTime * beatsPerSecond;
-    } else {
-      this.totalTime = undefined;
-      this.totalBeats = undefined;
-    }
-    return this.noteTimings;
-  };
-  this.setUpAudio = function (options) {
-    if (!options) options = {};
-    var seq = sequence(this, options);
-    return flatten(seq, options, this.formatting.percmap, this.formatting.midi);
   };
   this.deline = function (options) {
     return delineTune(this.lines, options);
@@ -2566,7 +2226,7 @@ module.exports = Editor;
 
 //    abc_midi_create.js: Turn a linear series of events into a midi file.
 
-var rendererFactory = __webpack_require__(/*! ../synth/abc_midi_renderer */ "./src/synth/abc_midi_renderer.js");
+var rendererFactory = __webpack_require__(/*! ./abc_midi_renderer */ "./src/midi/abc_midi_renderer.js");
 var create;
 (function () {
   "use strict";
@@ -2675,6 +2335,285 @@ module.exports = create;
 
 /***/ }),
 
+/***/ "./src/midi/abc_midi_renderer.js":
+/*!***************************************!*\
+  !*** ./src/midi/abc_midi_renderer.js ***!
+  \***************************************/
+/***/ (function(module, __unused_webpack_exports, __webpack_require__) {
+
+//    abc_midi_renderer.js: Create the actual format for the midi.
+
+var centsToFactor = __webpack_require__(/*! ../synth/cents-to-factor */ "./src/synth/cents-to-factor.js");
+var rendererFactory;
+(function () {
+  "use strict";
+
+  function setAttributes(elm, attrs) {
+    for (var attr in attrs) {
+      if (attrs.hasOwnProperty(attr)) elm.setAttribute(attr, attrs[attr]);
+    }
+    return elm;
+  }
+  function Midi() {
+    this.trackstrings = "";
+    this.trackcount = 0;
+    this.noteOnAndChannel = "%90";
+    this.noteOffAndChannel = "%80";
+  }
+  Midi.prototype.setTempo = function (qpm) {
+    if (this.trackcount === 0) {
+      this.startTrack();
+      this.track += "%00%FF%51%03" + toHex(Math.round(60000000 / qpm), 6);
+      this.endTrack();
+    }
+  };
+  Midi.prototype.setGlobalInfo = function (qpm, name, key, time) {
+    if (this.trackcount === 0) {
+      this.startTrack();
+      var divisions = Math.round(60000000 / qpm);
+      // Add the tempo
+      this.track += "%00%FF%51%03" + toHex(divisions, 6);
+      if (key) this.track += keySignature(key);
+      if (time) this.track += timeSignature(time);
+      if (name) {
+        this.track += encodeString(name, "%01");
+      }
+      this.endTrack();
+    }
+  };
+  Midi.prototype.startTrack = function () {
+    this.noteWarped = {};
+    this.track = "";
+    this.trackName = "";
+    this.trackInstrument = "";
+    this.silencelength = 0;
+    this.trackcount++;
+    if (this.instrument) {
+      this.setInstrument(this.instrument);
+    }
+  };
+  Midi.prototype.endTrack = function () {
+    this.track = this.trackName + this.trackInstrument + this.track;
+    var tracklength = toHex(this.track.length / 3 + 4, 8);
+    this.track = "MTrk" + tracklength +
+    // track header
+    this.track + '%00%FF%2F%00'; // track end
+    this.trackstrings += this.track;
+  };
+  Midi.prototype.setText = function (type, text) {
+    // MIDI defines the following types of events:
+    //FF 01 len text Text Event
+    //FF 02 len text Copyright Notice
+    //FF 03 len text Sequence/Track Name
+    //FF 04 len text Instrument Name
+    //FF 05 len text Lyric
+    //FF 06 len text Marker
+    //FF 07 len text Cue Point
+    switch (type) {
+      case 'name':
+        this.trackName = encodeString(text, "%03");
+        break;
+    }
+  };
+  Midi.prototype.setInstrument = function (number) {
+    this.trackInstrument = "%00%C0" + toHex(number, 2);
+    this.instrument = number;
+  };
+  Midi.prototype.setChannel = function (number, pan) {
+    this.channel = number;
+    var ccPrefix = "%00%B" + this.channel.toString(16);
+    // Reset midi, in case it was set previously.
+    this.track += ccPrefix + "%79%00"; // Reset All Controllers
+    this.track += ccPrefix + "%40%00"; // Damper pedal
+    this.track += ccPrefix + "%5B%30"; // Effect 1 Depth (reverb)
+    // Translate pan as -1 to 1 to 0 to 127
+    if (!pan) pan = 0;
+    pan = Math.round((pan + 1) * 64);
+    this.track += ccPrefix + "%0A" + toHex(pan, 2); // Pan
+    this.track += ccPrefix + "%07%64"; // Channel Volume
+
+    this.noteOnAndChannel = "%9" + this.channel.toString(16);
+    this.noteOffAndChannel = "%8" + this.channel.toString(16);
+  };
+  var HALF_STEP = 4096; // For the pitch wheel - (i.e. the distance from C to C#)
+  Midi.prototype.startNote = function (pitch, loudness, cents) {
+    this.track += toDurationHex(this.silencelength); // only need to shift by amount of silence (if there is any)
+    this.silencelength = 0;
+    if (cents) {
+      // the pitch is altered so send a midi pitch wheel event
+      this.track += "%e" + this.channel.toString(16);
+      var bend = Math.round(centsToFactor(cents) * HALF_STEP);
+      this.track += to7BitHex(0x2000 + bend);
+      this.track += toDurationHex(0); // this all happens at once so there is a zero length here
+      this.noteWarped[pitch] = true;
+    }
+    this.track += this.noteOnAndChannel;
+    this.track += "%" + pitch.toString(16) + toHex(loudness, 2); //note
+  };
+
+  Midi.prototype.endNote = function (pitch) {
+    this.track += toDurationHex(this.silencelength); // only need to shift by amount of silence (if there is any)
+    this.silencelength = 0;
+    if (this.noteWarped[pitch]) {
+      // the pitch was altered so alter it back.
+      this.track += "%e" + this.channel.toString(16);
+      this.track += to7BitHex(0x2000);
+      this.track += toDurationHex(0); // this all happens at once so there is a zero length here
+      this.noteWarped[pitch] = false;
+    }
+    this.track += this.noteOffAndChannel;
+    this.track += "%" + pitch.toString(16) + "%00"; //end note
+  };
+
+  Midi.prototype.addRest = function (length) {
+    this.silencelength += length;
+    if (this.silencelength < 0) this.silencelength = 0;
+  };
+  Midi.prototype.getData = function () {
+    return "data:audio/midi," + "MThd%00%00%00%06%00%01" + toHex(this.trackcount, 4) + "%01%e0" +
+    // header
+    this.trackstrings;
+  };
+  Midi.prototype.embed = function (parent, noplayer) {
+    var data = this.getData();
+    var link = setAttributes(document.createElement('a'), {
+      href: data
+    });
+    link.innerHTML = "download midi";
+    parent.insertBefore(link, parent.firstChild);
+    if (noplayer) return;
+    var embed = setAttributes(document.createElement('embed'), {
+      src: data,
+      type: 'video/quicktime',
+      controller: 'true',
+      autoplay: 'false',
+      loop: 'false',
+      enablejavascript: 'true',
+      style: 'display:block; height: 20px;'
+    });
+    parent.insertBefore(embed, parent.firstChild);
+  };
+  function encodeString(str, cmdType) {
+    // If there are multi-byte chars, we don't know how long the string will be until we create it.
+    var nameArray = "";
+    for (var i = 0; i < str.length; i++) {
+      nameArray += toHex(str.charCodeAt(i), 2);
+    }
+    return "%00%FF" + cmdType + toHex(nameArray.length / 3, 2) + nameArray; // Each byte is represented by three chars "%XX", so divide by 3 to get the length.
+  }
+
+  function keySignature(key) {
+    //00 FF 5902 03 00 - key signature
+    if (!key || !key.accidentals) return "";
+    var hex = "%00%FF%59%02";
+    var sharpCount = 0;
+    var flatCount = 256;
+    for (var i = 0; i < key.accidentals.length; i++) {
+      if (key.accidentals[i].acc === "sharp") sharpCount++;else if (key.accidentals[i].acc === "flat") flatCount--;
+    }
+    var sig = flatCount !== 256 ? toHex(flatCount, 2) : toHex(sharpCount, 2);
+    var mode = key.mode === "m" ? "%01" : "%00";
+    return hex + sig + mode;
+  }
+  function timeSignature(time) {
+    //00 FF 58 04 04 02 30 08 - time signature
+    var hex = "%00%FF%58%04" + toHex(time.num, 2);
+    var dens = {
+      1: 0,
+      2: 1,
+      4: 2,
+      8: 3,
+      16: 4,
+      32: 5
+    };
+    var den = dens[time.den];
+    if (!den) return ""; // the denominator is not supported, so just don't include this.
+    hex += toHex(den, 2);
+    var clocks;
+    switch (time.num + "/" + time.den) {
+      case "2/4":
+      case "3/4":
+      case "4/4":
+      case "5/4":
+        clocks = 24;
+        break;
+      case "6/4":
+        clocks = 72;
+        break;
+      case "2/2":
+      case "3/2":
+      case "4/2":
+        clocks = 48;
+        break;
+      case "3/8":
+      case "6/8":
+      case "9/8":
+      case "12/8":
+        clocks = 36;
+        break;
+    }
+    if (!clocks) return ""; // time sig is not supported.
+    hex += toHex(clocks, 2);
+    return hex + "%08";
+  }
+
+  // s is assumed to be of even length
+  function encodeHex(s) {
+    var ret = "";
+    for (var i = 0; i < s.length; i += 2) {
+      ret += "%";
+      ret += s.substr(i, 2);
+    }
+    return ret;
+  }
+  function toHex(n, padding) {
+    var s = n.toString(16);
+    s = s.split(".")[0];
+    while (s.length < padding) {
+      s = "0" + s;
+    }
+    if (s.length > padding) s = s.substring(0, padding);
+    return encodeHex(s);
+  }
+  function to7BitHex(n) {
+    // this takes a number and shifts all digits from the 7th one to the left.
+    n = Math.round(n);
+    var lower = n % 128;
+    var higher = n - lower;
+    return toHex(higher * 2 + lower, 4);
+  }
+  function toDurationHex(n) {
+    var res = 0;
+    var a = [];
+
+    // cut up into 7 bit chunks;
+    n = Math.round(n);
+    while (n !== 0) {
+      a.push(n & 0x7F);
+      n = n >> 7;
+    }
+
+    // join the 7 bit chunks together, all but last chunk get leading 1
+    for (var i = a.length - 1; i >= 0; i--) {
+      res = res << 8;
+      var bits = a[i];
+      if (i !== 0) {
+        bits = bits | 0x80;
+      }
+      res = res | bits;
+    }
+    var padding = res.toString(16).length;
+    padding += padding % 2;
+    return toHex(res, padding);
+  }
+  rendererFactory = function rendererFactory() {
+    return new Midi();
+  };
+})();
+module.exports = rendererFactory;
+
+/***/ }),
+
 /***/ "./src/parse/abc_common.js":
 /*!*********************************!*\
   !*** ./src/parse/abc_common.js ***!
@@ -2740,10 +2679,12 @@ var wrap = __webpack_require__(/*! ./wrap_lines */ "./src/parse/wrap_lines.js");
 var chordGrid = __webpack_require__(/*! ./chord-grid */ "./src/parse/chord-grid.js");
 var Tune = __webpack_require__(/*! ../data/abc_tune */ "./src/data/abc_tune.js");
 var TuneBuilder = __webpack_require__(/*! ../parse/tune-builder */ "./src/parse/tune-builder.js");
+var addTuneTimings = __webpack_require__(/*! ../timing/tune-timings */ "./src/timing/tune-timings.js");
 var Parse = function Parse() {
   "use strict";
 
   var tune = new Tune();
+  addTuneTimings(tune);
   var tuneBuilder = new TuneBuilder(tune);
   var tokenizer;
   var wordsContinuation = '';
@@ -5011,14 +4952,25 @@ var ParseHeader = function ParseHeader(tokenizer, warn, multilineVars, tune, tun
           if (ret.den !== undefined) mv.den = ret.den;
           meter.value.push(mv);
           if (tokens.length === 0) break;
-          //var tok = tokens.shift();
-          //if (tok.token !== '+') throw "Extra characters in M: line";
-        }
 
+          // There is a special extension where the user can define what takes a
+          // beat if there is a change between simple and compound meter.
+          // The keywords 'beat' or 'division' can appear.
+          if (tokens.length === 1 && (tokens[0].token === 'beat' || tokens[0].token === 'division')) {
+            meter.constant = {
+              type: tokens[0].token,
+              from: meterType(multilineVars.currentMeter),
+              to: meterType(meter)
+            };
+            tokens.shift();
+            break;
+          }
+        }
         if (multilineVars.havent_set_length === true) {
           multilineVars.default_length = totalLength < 0.75 ? 0.0625 : 0.125;
           multilineVars.havent_set_length = false;
         }
+        multilineVars.currentMeter = meter;
         return meter;
       } catch (e) {
         warn(e, line, 0);
@@ -5026,6 +4978,10 @@ var ParseHeader = function ParseHeader(tokenizer, warn, multilineVars, tune, tun
     }
     return null;
   };
+  function meterType(meter) {
+    if (meter.type === 'specified') return meter.value[0].den === '4' ? 'simple' : 'compound';
+    return 'simple';
+  }
   this.calcTempo = function (relTempo) {
     var dur = 1 / 4;
     if (multilineVars.meter && multilineVars.meter.type === 'specified') {
@@ -11973,2095 +11929,6 @@ module.exports = strTranspose;
 
 /***/ }),
 
-/***/ "./src/synth/abc_midi_flattener.js":
-/*!*****************************************!*\
-  !*** ./src/synth/abc_midi_flattener.js ***!
-  \*****************************************/
-/***/ (function(module, __unused_webpack_exports, __webpack_require__) {
-
-//    abc_midi_flattener.js: Turn a linear series of events into a series of MIDI commands.
-
-// We input a set of voices, but the notes are still complex. This pass changes the logical definitions
-// of the grace notes, decorations, ties, triplets, rests, transpositions, keys, and accidentals into actual note durations.
-// It also extracts guitar chords to a separate voice and resolves their rhythm.
-
-var flatten;
-var ChordTrack = __webpack_require__(/*! ./chord-track */ "./src/synth/chord-track.js");
-var pitchesToPerc = __webpack_require__(/*! ./pitches-to-perc */ "./src/synth/pitches-to-perc.js");
-(function () {
-  "use strict";
-
-  var barAccidentals;
-  var accidentals;
-  var transpose;
-  var bagpipes;
-  var tracks;
-  var startingTempo;
-  var startingMeter;
-  var tempoChangeFactor = 1;
-  var instrument;
-  var currentInstrument;
-  // var channel;
-  var currentTrack;
-  var lastNoteDurationPosition;
-  var currentTrackName;
-  var lastEventTime;
-  var chordTrack;
-  var meter = {
-    num: 4,
-    den: 4
-  };
-  var drumInstrument = 128;
-  var lastBarTime;
-  var doBeatAccents = true;
-  var stressBeat1 = 105;
-  var stressBeatDown = 95;
-  var stressBeatUp = 85;
-  var volumesPerNotePitch = [[stressBeat1, stressBeatDown, stressBeatUp]];
-  var beatFraction = 0.25;
-  var nextVolume;
-  var nextVolumeDelta;
-  var slurCount = 0;
-  var drumTrack;
-  var drumTrackFinished;
-  var drumDefinition = {};
-  var drumBars;
-  var pickupLength = 0;
-  var percmap;
-
-  // The gaps per beat. The first two are in seconds, the third is in fraction of a duration.
-  var normalBreakBetweenNotes = 0; //0.000520833333325*1.5; // for articulation (matches muse score value)
-  var slurredBreakBetweenNotes = -0.001; // make the slurred notes actually overlap
-  var staccatoBreakBetweenNotes = 0.4; // some people say staccato is half duration, some say 3/4 so this splits it
-
-  flatten = function flatten(voices, options, percmap_, midiOptions) {
-    if (!options) options = {};
-    if (!midiOptions) midiOptions = {};
-    barAccidentals = [];
-    accidentals = [0, 0, 0, 0, 0, 0, 0];
-    bagpipes = false;
-    tracks = [];
-    startingTempo = options.qpm;
-    startingMeter = undefined;
-    tempoChangeFactor = 1;
-    instrument = undefined;
-    currentInstrument = undefined;
-    // channel = undefined;
-    currentTrack = undefined;
-    currentTrackName = undefined;
-    lastEventTime = 0;
-    percmap = percmap_;
-    meter = {
-      num: 4,
-      den: 4
-    };
-    doBeatAccents = true;
-    stressBeat1 = 105;
-    stressBeatDown = 95;
-    stressBeatUp = 85;
-    volumesPerNotePitch = [];
-    beatFraction = 0.25;
-    nextVolume = undefined;
-    nextVolumeDelta = undefined;
-    slurCount = 0;
-
-    // For the drum/metronome track.
-    drumTrack = [];
-    drumTrackFinished = false;
-    drumDefinition = {};
-    drumBars = 1;
-    if (voices.length > 0 && voices[0].length > 0) pickupLength = voices[0][0].pickupLength;
-
-    // For resolving chords.
-    if (options.bassprog !== undefined && !midiOptions.bassprog) midiOptions.bassprog = [options.bassprog];
-    if (options.bassvol !== undefined && !midiOptions.bassvol) midiOptions.bassvol = [options.bassvol];
-    if (options.chordprog !== undefined && !midiOptions.chordprog) midiOptions.chordprog = [options.chordprog];
-    if (options.chordvol !== undefined && !midiOptions.chordvol) midiOptions.chordvol = [options.chordvol];
-    if (options.gchord !== undefined && !midiOptions.gchord) midiOptions.gchord = [options.gchord];
-    chordTrack = new ChordTrack(voices.length, options.chordsOff, midiOptions, meter);
-
-    // First adjust the input to resolve ties, set the starting time for each note, etc. That will make the rest of the logic easier
-    preProcess(voices, options);
-    for (var i = 0; i < voices.length; i++) {
-      transpose = 0;
-      chordTrack.setTranspose(transpose);
-      lastNoteDurationPosition = -1;
-      var voice = voices[i];
-      currentTrack = [{
-        cmd: 'program',
-        channel: i,
-        instrument: instrument
-      }];
-      currentTrackName = undefined;
-      lastBarTime = 0;
-      chordTrack.setLastBarTime(0);
-      var voiceOff = false;
-      if (options.voicesOff === true) voiceOff = true;else if (options.voicesOff && options.voicesOff.length && options.voicesOff.indexOf(i) >= 0) voiceOff = true;
-      for (var j = 0; j < voice.length; j++) {
-        var element = voice[j];
-        switch (element.el_type) {
-          case "name":
-            currentTrackName = {
-              cmd: 'text',
-              type: "name",
-              text: element.trackName
-            };
-            break;
-          case "note":
-            writeNote(element, voiceOff);
-            break;
-          case "key":
-            accidentals = setKeySignature(element);
-            break;
-          case "meter":
-            if (!startingMeter) startingMeter = element;
-            meter = element;
-            chordTrack.setMeter(meter);
-            beatFraction = getBeatFraction(meter);
-            alignDrumToMeter();
-            break;
-          case "tempo":
-            if (!startingTempo) startingTempo = element.qpm;else tempoChangeFactor = element.qpm ? startingTempo / element.qpm : 1;
-            chordTrack.setTempoChangeFactor(tempoChangeFactor);
-            break;
-          case "transpose":
-            transpose = element.transpose;
-            chordTrack.setTranspose(transpose);
-            break;
-          case "bar":
-            chordTrack.barEnd(element);
-            barAccidentals = [];
-            if (i === 0)
-              // Only write the drum part on the first voice so that it is not duplicated.
-              writeDrum(voices.length + 1);
-            chordTrack.setRhythmHead(false); // decide whether there are rhythm heads each measure.
-            lastBarTime = timeToRealTime(element.time);
-            chordTrack.setLastBarTime(lastBarTime);
-            break;
-          case "bagpipes":
-            bagpipes = true;
-            break;
-          case "instrument":
-            if (instrument === undefined) instrument = element.program;
-            currentInstrument = element.program;
-            if (currentTrack.length > 0 && currentTrack[currentTrack.length - 1].cmd === 'program') currentTrack[currentTrack.length - 1].instrument = element.program;else {
-              var ii;
-              for (ii = currentTrack.length - 1; ii >= 0 && currentTrack[ii].cmd !== 'program'; ii--) {
-                ;
-              }
-              if (ii < 0 || currentTrack[ii].instrument !== element.program) currentTrack.push({
-                cmd: 'program',
-                channel: 0,
-                instrument: element.program
-              });
-            }
-            break;
-          case "channel":
-            setChannel(element.channel);
-            break;
-          case "drum":
-            drumDefinition = normalizeDrumDefinition(element.params);
-            alignDrumToMeter();
-            break;
-          case "gchordOn":
-            chordTrack.gChordOn(element);
-            break;
-          case "beat":
-            stressBeat1 = element.beats[0];
-            stressBeatDown = element.beats[1];
-            stressBeatUp = element.beats[2];
-            if (!element.volumesPerNotePitch) volumesPerNotePitch = [];else volumesPerNotePitch = element.volumesPerNotePitch;
-            // TODO-PER: also use the last parameter - which changes which beats are strong.
-            break;
-          case "vol":
-            nextVolume = element.volume;
-            break;
-          case "volinc":
-            nextVolumeDelta = element.volume;
-            break;
-          case "beataccents":
-            doBeatAccents = element.value;
-            break;
-          case "gchord":
-          case "bassprog":
-          case "chordprog":
-          case "bassvol":
-          case "chordvol":
-          case "gchordbars":
-            chordTrack.paramChange(element);
-            break;
-          default:
-            // This should never happen
-            console.log("MIDI creation. Unknown el_type: " + element.el_type + "\n");
-            break;
-        }
-      }
-      if (currentTrack[0].instrument === undefined) currentTrack[0].instrument = instrument ? instrument : 0;
-      if (currentTrackName) currentTrack.unshift(currentTrackName);
-      tracks.push(currentTrack);
-      chordTrack.finish();
-      if (drumTrack.length > 0)
-        // Don't do drums on more than one track, so turn off drum after we create it.
-        drumTrackFinished = true;
-    }
-    // See if any notes are octaves played at the same time. If so, raise the pitch of the higher one.
-    if (options.detuneOctave) findOctaves(tracks, parseInt(options.detuneOctave, 10));
-    chordTrack.addTrack(tracks);
-    if (drumTrack.length > 0) tracks.push(drumTrack);
-    return {
-      tempo: startingTempo,
-      instrument: instrument,
-      tracks: tracks,
-      totalDuration: lastEventTime
-    };
-  };
-  function setChannel(channel) {
-    for (var i = currentTrack.length - 1; i >= 0; i--) {
-      if (currentTrack[i].cmd === "program") {
-        currentTrack[i].channel = channel;
-        return;
-      }
-    }
-  }
-  function timeToRealTime(time) {
-    return time / 1000000;
-  }
-  function durationRounded(duration) {
-    return Math.round(duration * tempoChangeFactor * 1000000) / 1000000;
-  }
-  function preProcess(voices, options) {
-    for (var i = 0; i < voices.length; i++) {
-      var voice = voices[i];
-      var ties = {};
-      var startingTempo = options.qpm;
-      var timeCounter = 0;
-      var tempoMultiplier = 1;
-      for (var j = 0; j < voice.length; j++) {
-        var element = voice[j];
-        if (element.el_type === 'tempo') {
-          if (!startingTempo) startingTempo = element.qpm;else tempoMultiplier = element.qpm ? startingTempo / element.qpm : 1;
-          continue;
-        }
-
-        // For convenience, put the current time in each event so that it doesn't have to be calculated in the complicated stuff that follows.
-        element.time = timeCounter;
-        var thisDuration = element.duration ? element.duration : 0;
-        timeCounter += Math.round(thisDuration * tempoMultiplier * 1000000); // To compensate for JS rounding problems, do all intermediate calcs on integers.
-
-        // If there are pitches then put the duration in the pitch object and if there are ties then change the duration of the first note in the tie.
-        if (element.pitches) {
-          for (var k = 0; k < element.pitches.length; k++) {
-            var pitch = element.pitches[k];
-            if (pitch) {
-              pitch.duration = element.duration;
-              if (pitch.startTie) {
-                //console.log(element)
-                if (ties[pitch.pitch] === undefined)
-                  // We might have three notes tied together - if so just add this duration.
-                  ties[pitch.pitch] = {
-                    el: j,
-                    pitch: k
-                  };else {
-                  voice[ties[pitch.pitch].el].pitches[ties[pitch.pitch].pitch].duration += pitch.duration;
-                  element.pitches[k] = null;
-                }
-                //console.log(">>> START", JSON.stringify(ties));
-              } else if (pitch.endTie) {
-                //console.log(element)
-                var tie = ties[pitch.pitch];
-                //console.log(">>> END", pitch.pitch, tie, JSON.stringify(ties));
-                if (tie) {
-                  var dur = pitch.duration;
-                  delete voice[tie.el].pitches[tie.pitch].startTie;
-                  voice[tie.el].pitches[tie.pitch].duration += dur;
-                  element.pitches[k] = null;
-                  delete ties[pitch.pitch];
-                } else {
-                  delete pitch.endTie;
-                }
-              }
-            }
-          }
-          delete element.duration;
-        }
-      }
-      for (var key in ties) {
-        if (ties.hasOwnProperty(key)) {
-          var item = ties[key];
-          delete voice[item.el].pitches[item.pitch].startTie;
-        }
-      }
-      // voices[0].forEach(v => delete v.elem)
-      // voices[1].forEach(v => delete v.elem)
-      // console.log(JSON.stringify(voices))
-    }
-  }
-
-  function getBeatFraction(meter) {
-    switch (parseInt(meter.den, 10)) {
-      case 2:
-        return 0.5;
-      case 4:
-        return 0.25;
-      case 8:
-        if (meter.num % 3 === 0) return 0.375;else return 0.125;
-      case 16:
-        return 0.125;
-    }
-    return 0.25;
-  }
-  function calcBeat(measureStart, beatLength, currTime) {
-    var distanceFromStart = currTime - measureStart;
-    return distanceFromStart / beatLength;
-  }
-  function processVolume(beat, voiceOff, pitchIndexOfNote) {
-    if (voiceOff) return 0;
-    var pitchStressBeat1 = stressBeat1;
-    var pitchStressBeatDown = stressBeatDown;
-    var pitchStressBeatUp = stressBeatUp;
-    if (pitchIndexOfNote !== undefined && volumesPerNotePitch.length >= pitchIndexOfNote + 1) {
-      pitchStressBeat1 = volumesPerNotePitch[pitchIndexOfNote][0];
-      pitchStressBeatDown = volumesPerNotePitch[pitchIndexOfNote][1];
-      pitchStressBeatUp = volumesPerNotePitch[pitchIndexOfNote][2];
-    }
-    var volume;
-    // MAE 21 Jun 2024 - This previously wasn't allowing zero volume to be applied
-    if (nextVolume !== undefined) {
-      volume = nextVolume;
-      nextVolume = undefined;
-    } else if (!doBeatAccents) {
-      volume = pitchStressBeatDown;
-    } else if (pickupLength > beat) {
-      volume = pitchStressBeatUp;
-    } else {
-      //var barLength = meter.num / meter.den;
-      var barBeat = calcBeat(lastBarTime, getBeatFraction(meter), beat);
-      if (barBeat === 0) volume = pitchStressBeat1;else if (parseInt(barBeat, 10) === barBeat) volume = pitchStressBeatDown;else volume = pitchStressBeatUp;
-    }
-    if (nextVolumeDelta) {
-      volume += nextVolumeDelta;
-      nextVolumeDelta = undefined;
-    }
-    if (volume < 0) volume = 0;
-    if (volume > 127) volume = 127;
-    return voiceOff ? 0 : volume;
-  }
-  function findNoteModifications(elem, velocity) {
-    var ret = {};
-    if (elem.decoration) {
-      for (var d = 0; d < elem.decoration.length; d++) {
-        if (elem.decoration[d] === 'staccato') ret.thisBreakBetweenNotes = 'staccato';else if (elem.decoration[d] === 'tenuto') ret.thisBreakBetweenNotes = 'tenuto';else if (elem.decoration[d] === 'accent') ret.velocity = Math.min(127, velocity * 1.5);else if (elem.decoration[d] === 'trill') ret.noteModification = "trill";else if (elem.decoration[d] === 'lowermordent') ret.noteModification = "lowermordent";else if (elem.decoration[d] === 'uppermordent') ret.noteModification = "pralltriller";else if (elem.decoration[d] === 'mordent') ret.noteModification = "mordent";else if (elem.decoration[d] === 'turn') ret.noteModification = "turn";else if (elem.decoration[d] === 'roll') ret.noteModification = "roll";else if (elem.decoration[d] === 'pralltriller') ret.noteModification = "pralltriller";else if (elem.decoration[d] === 'trillh') ret.noteModification = "trillh";
-      }
-    }
-    return ret;
-  }
-  function doModifiedNotes(noteModification, p) {
-    var noteTime;
-    var numNotes;
-    var start = p.start;
-    var pp;
-    var runningDuration = p.duration;
-    var shortestNote = durationRounded(1.0 / 32);
-    switch (noteModification) {
-      case "trill":
-        var note = 2;
-        while (runningDuration > 0) {
-          currentTrack.push({
-            cmd: 'note',
-            pitch: p.pitch + note,
-            volume: p.volume,
-            start: start,
-            duration: shortestNote,
-            gap: 0,
-            instrument: currentInstrument,
-            style: 'decoration'
-          });
-          note = note === 2 ? 0 : 2;
-          runningDuration -= shortestNote;
-          start += shortestNote;
-        }
-        break;
-      case "trillh":
-        var note = 1;
-        while (runningDuration > 0) {
-          currentTrack.push({
-            cmd: 'note',
-            pitch: p.pitch + note,
-            volume: p.volume,
-            start: start,
-            duration: shortestNote,
-            gap: 0,
-            instrument: currentInstrument,
-            style: 'decoration'
-          });
-          note = note === 1 ? 0 : 1;
-          runningDuration -= shortestNote;
-          start += shortestNote;
-        }
-        break;
-      case "pralltriller":
-        currentTrack.push({
-          cmd: 'note',
-          pitch: p.pitch,
-          volume: p.volume,
-          start: start,
-          duration: shortestNote,
-          gap: 0,
-          instrument: currentInstrument,
-          style: 'decoration'
-        });
-        runningDuration -= shortestNote;
-        start += shortestNote;
-        currentTrack.push({
-          cmd: 'note',
-          pitch: p.pitch + 2,
-          volume: p.volume,
-          start: start,
-          duration: shortestNote,
-          gap: 0,
-          instrument: currentInstrument,
-          style: 'decoration'
-        });
-        runningDuration -= shortestNote;
-        start += shortestNote;
-        currentTrack.push({
-          cmd: 'note',
-          pitch: p.pitch,
-          volume: p.volume,
-          start: start,
-          duration: runningDuration,
-          gap: 0,
-          instrument: currentInstrument
-        });
-        break;
-      case "mordent":
-      case "lowermordent":
-        currentTrack.push({
-          cmd: 'note',
-          pitch: p.pitch,
-          volume: p.volume,
-          start: start,
-          duration: shortestNote,
-          gap: 0,
-          instrument: currentInstrument,
-          style: 'decoration'
-        });
-        runningDuration -= shortestNote;
-        start += shortestNote;
-        currentTrack.push({
-          cmd: 'note',
-          pitch: p.pitch - 2,
-          volume: p.volume,
-          start: start,
-          duration: shortestNote,
-          gap: 0,
-          instrument: currentInstrument,
-          style: 'decoration'
-        });
-        runningDuration -= shortestNote;
-        start += shortestNote;
-        currentTrack.push({
-          cmd: 'note',
-          pitch: p.pitch,
-          volume: p.volume,
-          start: start,
-          duration: runningDuration,
-          gap: 0,
-          instrument: currentInstrument
-        });
-        break;
-      case "turn":
-        shortestNote = p.duration / 4;
-        currentTrack.push({
-          cmd: 'note',
-          pitch: p.pitch + 2,
-          volume: p.volume,
-          start: start,
-          duration: shortestNote,
-          gap: 0,
-          instrument: currentInstrument,
-          style: 'decoration'
-        });
-        currentTrack.push({
-          cmd: 'note',
-          pitch: p.pitch,
-          volume: p.volume,
-          start: start + shortestNote,
-          duration: shortestNote,
-          gap: 0,
-          instrument: currentInstrument,
-          style: 'decoration'
-        });
-        currentTrack.push({
-          cmd: 'note',
-          pitch: p.pitch - 1,
-          volume: p.volume,
-          start: start + shortestNote * 2,
-          duration: shortestNote,
-          gap: 0,
-          instrument: currentInstrument,
-          style: 'decoration'
-        });
-        currentTrack.push({
-          cmd: 'note',
-          pitch: p.pitch,
-          volume: p.volume,
-          start: start + shortestNote * 3,
-          duration: shortestNote,
-          gap: 0,
-          instrument: currentInstrument,
-          style: 'decoration'
-        });
-        break;
-      case "roll":
-        while (runningDuration > 0) {
-          currentTrack.push({
-            cmd: 'note',
-            pitch: p.pitch,
-            volume: p.volume,
-            start: start,
-            duration: shortestNote,
-            gap: 0,
-            instrument: currentInstrument,
-            style: 'decoration'
-          });
-          runningDuration -= shortestNote * 2;
-          start += shortestNote * 2;
-        }
-        break;
-    }
-  }
-  function writeNote(elem, voiceOff) {
-    //
-    // Create a series of note events to append to the current track.
-    // The output event is one of: { pitchStart: pitch_in_abc_units, volume: from_1_to_64 }
-    // { pitchStop: pitch_in_abc_units }
-    // { moveTime: duration_in_abc_units }
-    // If there are guitar chords, then they are put in a separate track, but they have the same format.
-    //
-
-    //var trackStartingIndex = currentTrack.length;
-
-    var velocity = processVolume(timeToRealTime(elem.time), voiceOff);
-    chordTrack.processChord(elem);
-
-    // if there are grace notes, then also play them.
-    // I'm not sure there is an exact rule for the length of the notes. My rule, unless I find
-    // a better one is: the grace notes cannot take more than 1/2 of the main note's value.
-    // A grace note (of 1/8 note duration) takes 1/8 of the main note's value.
-    var graces;
-    if (elem.gracenotes && elem.pitches && elem.pitches.length > 0 && elem.pitches[0]) {
-      graces = processGraceNotes(elem.gracenotes, elem.pitches[0].duration);
-      if (elem.elem) elem.elem.midiGraceNotePitches = writeGraceNotes(graces, timeToRealTime(elem.time), velocity * 2 / 3, currentInstrument); // make the graces a little quieter.
-    }
-
-    // The beat fraction is the note that gets a beat (.25 is a quarter note)
-    // The tempo is in minutes and we want to get to milliseconds.
-    // If the element is inside a repeat, there may be more than one value. If there is one value,
-    // then just store that as a number. If there are more than one value, then change that to
-    // an array and return all of them.
-    if (elem.elem) {
-      var rt = timeToRealTime(elem.time);
-      var ms = rt / beatFraction / startingTempo * 60 * 1000;
-      if (elem.elem.currentTrackMilliseconds === undefined) {
-        elem.elem.currentTrackMilliseconds = ms;
-        elem.elem.currentTrackWholeNotes = rt;
-      } else {
-        if (elem.elem.currentTrackMilliseconds.length === undefined) {
-          if (elem.elem.currentTrackMilliseconds !== ms) {
-            elem.elem.currentTrackMilliseconds = [elem.elem.currentTrackMilliseconds, ms];
-            elem.elem.currentTrackWholeNotes = [elem.elem.currentTrackWholeNotes, rt];
-          }
-        } else {
-          // There can be duplicates if there are multiple voices
-          var found = false;
-          for (var j = 0; j < elem.elem.currentTrackMilliseconds.length; j++) {
-            if (elem.elem.currentTrackMilliseconds[j] === ms) found = true;
-          }
-          if (!found) {
-            elem.elem.currentTrackMilliseconds.push(ms);
-            elem.elem.currentTrackWholeNotes.push(rt);
-          }
-        }
-      }
-    }
-    //var tieAdjustment = 0;
-    if (elem.pitches) {
-      var thisBreakBetweenNotes = '';
-      var ret = findNoteModifications(elem, velocity);
-      if (ret.thisBreakBetweenNotes) thisBreakBetweenNotes = ret.thisBreakBetweenNotes;
-      if (ret.velocity) velocity = ret.velocity;
-
-      // TODO-PER: Can also make a different sound on style=x and style=harmonic
-      var ePitches = elem.pitches;
-      if (elem.style === "rhythm") {
-        ePitches = chordTrack.setRhythmHead(true, elem);
-      }
-      if (elem.elem) elem.elem.midiPitches = [];
-      for (var i = 0; i < ePitches.length; i++) {
-        //here we can set the volume for each note in a chord, if specified
-        var pitchVelocity = velocity;
-        if (!ret.velocity && Array.isArray(elem.decoration) && elem.decoration.length > i) {
-          pitchVelocity = processVolume(timeToRealTime(elem.time), voiceOff, i);
-        }
-        var note = ePitches[i];
-        if (!note) continue;
-        if (note.startSlur) slurCount += note.startSlur.length;
-        if (note.endSlur) slurCount -= note.endSlur.length;
-        var actualPitch = note.actualPitch ? note.actualPitch : adjustPitch(note);
-        if (currentInstrument === drumInstrument && percmap) {
-          var name = pitchesToPerc(note);
-          if (name && percmap[name]) actualPitch = percmap[name].sound;
-        }
-        var p = {
-          cmd: 'note',
-          pitch: actualPitch,
-          volume: pitchVelocity,
-          start: timeToRealTime(elem.time),
-          duration: durationRounded(note.duration),
-          instrument: currentInstrument,
-          startChar: elem.elem.startChar,
-          endChar: elem.elem.endChar
-        };
-        p = adjustForMicroTone(p);
-        if (elem.gracenotes) {
-          p.duration = p.duration / 2;
-          p.start = p.start + p.duration;
-        }
-        if (elem.elem) elem.elem.midiPitches.push(p);
-        if (ret.noteModification) {
-          doModifiedNotes(ret.noteModification, p);
-        } else {
-          if (slurCount > 0) p.endType = 'tenuto';else if (thisBreakBetweenNotes) p.endType = thisBreakBetweenNotes;
-          switch (p.endType) {
-            case "tenuto":
-              p.gap = slurredBreakBetweenNotes;
-              break;
-            case "staccato":
-              var d = p.duration * staccatoBreakBetweenNotes;
-              p.gap = startingTempo / 60 * d;
-              break;
-            default:
-              p.gap = normalBreakBetweenNotes;
-              break;
-          }
-          currentTrack.push(p);
-        }
-      }
-      lastNoteDurationPosition = currentTrack.length - 1;
-    }
-    var realDur = getRealDuration(elem);
-    lastEventTime = Math.max(lastEventTime, timeToRealTime(elem.time) + durationRounded(realDur));
-  }
-  function getRealDuration(elem) {
-    if (elem.pitches && elem.pitches.length > 0 && elem.pitches[0]) return elem.pitches[0].duration;
-    if (elem.elem) return elem.elem.duration;
-    return elem.duration;
-  }
-  var scale = [0, 2, 4, 5, 7, 9, 11];
-  function adjustPitch(note) {
-    if (note.midipitch !== undefined) return note.midipitch; // The pitch might already be known, for instance if there is a drummap.
-    var pitch = note.pitch;
-    if (note.accidental) {
-      switch (note.accidental) {
-        // change that pitch (not other octaves) for the rest of the bar
-        case "sharp":
-          barAccidentals[pitch] = 1;
-          break;
-        case "flat":
-          barAccidentals[pitch] = -1;
-          break;
-        case "natural":
-          barAccidentals[pitch] = 0;
-          break;
-        case "dblsharp":
-          barAccidentals[pitch] = 2;
-          break;
-        case "dblflat":
-          barAccidentals[pitch] = -2;
-          break;
-        case "quartersharp":
-          barAccidentals[pitch] = 0.25;
-          break;
-        case "quarterflat":
-          barAccidentals[pitch] = -0.25;
-          break;
-      }
-    }
-    var actualPitch = extractOctave(pitch) * 12 + scale[extractNote(pitch)] + 60;
-    if (barAccidentals[pitch] !== undefined) {
-      // An accidental is always taken at face value and supersedes the key signature.
-      actualPitch += barAccidentals[pitch];
-    } else {
-      // use normal accidentals
-      actualPitch += accidentals[extractNote(pitch)];
-    }
-    actualPitch += transpose;
-    return actualPitch;
-  }
-  function setKeySignature(elem) {
-    var accidentals = [0, 0, 0, 0, 0, 0, 0];
-    if (!elem.accidentals) return accidentals;
-    for (var i = 0; i < elem.accidentals.length; i++) {
-      var acc = elem.accidentals[i];
-      var d;
-      switch (acc.acc) {
-        case "flat":
-          d = -1;
-          break;
-        case "quarterflat":
-          d = -0.25;
-          break;
-        case "sharp":
-          d = 1;
-          break;
-        case "quartersharp":
-          d = 0.25;
-          break;
-        default:
-          d = 0;
-          break;
-      }
-      var lowercase = acc.note.toLowerCase();
-      var note = extractNote(lowercase.charCodeAt(0) - 'c'.charCodeAt(0));
-      accidentals[note] += d;
-    }
-    return accidentals;
-  }
-  function processGraceNotes(graces, companionDuration) {
-    // Grace notes take up half of the note value. So if there are many of them they are all real short.
-    var graceDuration = 0;
-    var ret = [];
-    var grace;
-    for (var g = 0; g < graces.length; g++) {
-      grace = graces[g];
-      graceDuration += grace.duration;
-    }
-    var multiplier = companionDuration / 2 / graceDuration;
-    for (g = 0; g < graces.length; g++) {
-      grace = graces[g];
-      var actualPitch = adjustPitch(grace);
-      if (currentInstrument === drumInstrument && percmap) {
-        var name = pitchesToPerc(grace);
-        if (name && percmap[name]) actualPitch = percmap[name].sound;
-      }
-      var pitch = {
-        pitch: actualPitch,
-        duration: grace.duration * multiplier
-      };
-      pitch = adjustForMicroTone(pitch);
-      ret.push(pitch);
-    }
-    return ret;
-  }
-  function writeGraceNotes(graces, start, velocity, currentInstrument) {
-    var midiGrace = [];
-    velocity = Math.round(velocity);
-    for (var g = 0; g < graces.length; g++) {
-      var gp = graces[g];
-      currentTrack.push({
-        cmd: 'note',
-        pitch: gp.pitch,
-        volume: velocity,
-        start: start,
-        duration: gp.duration,
-        gap: 0,
-        instrument: currentInstrument,
-        style: 'grace'
-      });
-      midiGrace.push({
-        pitch: gp.pitch,
-        durationInMeasures: gp.duration,
-        volume: velocity,
-        instrument: currentInstrument
-      });
-      start += gp.duration;
-    }
-    return midiGrace;
-  }
-  var quarterToneFactor = 0.02930223664349;
-  function adjustForMicroTone(description) {
-    // if the pitch is not a whole number then make it a whole number and add a tuning factor
-    var pitch = '' + description.pitch;
-    if (pitch.indexOf(".75") >= 0) {
-      description.pitch = Math.round(description.pitch);
-      description.cents = -50;
-    } else if (pitch.indexOf(".25") >= 0) {
-      description.pitch = Math.round(description.pitch);
-      description.cents = 50;
-    }
-    return description;
-  }
-  function extractOctave(pitch) {
-    return Math.floor(pitch / 7);
-  }
-  function extractNote(pitch) {
-    pitch = pitch % 7;
-    if (pitch < 0) pitch += 7;
-    return pitch;
-  }
-  function normalizeDrumDefinition(params) {
-    // Be very strict with the drum definition. If anything is not perfect,
-    // just turn the drums off.
-    // Perhaps all of this logic belongs in the parser instead.
-    if (params.pattern.length === 0 || params.on === false) return {
-      on: false
-    };
-    var str = params.pattern[0];
-    var events = [];
-    var event = "";
-    var totalPlay = 0;
-    for (var i = 0; i < str.length; i++) {
-      if (str[i] === 'd') totalPlay++;
-      if (str[i] === 'd' || str[i] === 'z') {
-        if (event.length !== 0) {
-          events.push(event);
-          event = str[i];
-        } else event = event + str[i];
-      } else {
-        if (event.length === 0) {
-          // there was an error: the string should have started with d or z
-          return {
-            on: false
-          };
-        }
-        event = event + str[i];
-      }
-    }
-    if (event.length !== 0) events.push(event);
-
-    // Now the events array should have one item per event.
-    // There should be two more params for each event: the volume and the pitch.
-    if (params.pattern.length !== totalPlay * 2 + 1) return {
-      on: false
-    };
-    var ret = {
-      on: true,
-      bars: params.bars,
-      pattern: []
-    };
-    var beatLength = getBeatFraction(meter);
-    var playCount = 0;
-    for (var j = 0; j < events.length; j++) {
-      event = events[j];
-      var len = 1;
-      var div = false;
-      var num = 0;
-      for (var k = 1; k < event.length; k++) {
-        switch (event[k]) {
-          case "/":
-            if (num !== 0) len *= num;
-            num = 0;
-            div = true;
-            break;
-          case "1":
-          case "2":
-          case "3":
-          case "4":
-          case "5":
-          case "6":
-          case "7":
-          case "8":
-          case "9":
-            num = num * 10 + event[k];
-            break;
-          default:
-            return {
-              on: false
-            };
-        }
-      }
-      if (div) {
-        if (num === 0) num = 2; // a slash by itself is interpreted as "/2"
-        len /= num;
-      } else if (num) len *= num;
-      if (event[0] === 'd') {
-        ret.pattern.push({
-          len: len * beatLength,
-          pitch: params.pattern[1 + playCount],
-          velocity: params.pattern[1 + playCount + totalPlay]
-        });
-        playCount++;
-      } else ret.pattern.push({
-        len: len * beatLength,
-        pitch: null
-      });
-    }
-    drumBars = params.bars ? params.bars : 1;
-    return ret;
-  }
-  function alignDrumToMeter() {
-    if (!drumDefinition || !drumDefinition.pattern) {
-      return;
-    }
-    var ret = drumDefinition;
-    // Now normalize the pattern to cover the correct number of measures. The note lengths passed are relative to each other and need to be scaled to fit a measure.
-    var totalTime = 0;
-    var measuresPerBeat = meter.num / meter.den;
-    for (var ii = 0; ii < ret.pattern.length; ii++) {
-      totalTime += ret.pattern[ii].len;
-    }
-    var factor = totalTime / drumBars / measuresPerBeat;
-    for (ii = 0; ii < ret.pattern.length; ii++) {
-      ret.pattern[ii].len = ret.pattern[ii].len / factor;
-    }
-    drumDefinition = ret;
-  }
-  function writeDrum(channel) {
-    if (drumTrack.length === 0 && !drumDefinition.on) return;
-    var measureLen = meter.num / meter.den;
-    if (drumTrack.length === 0) {
-      if (lastEventTime < measureLen) return; // This is true if there are pickup notes. The drum doesn't start until the first full measure.
-      drumTrack.push({
-        cmd: 'program',
-        channel: channel,
-        instrument: drumInstrument
-      });
-    }
-    if (!drumDefinition.on) {
-      // this is the case where there has been a drum track, but it was specifically turned off.
-      return;
-    }
-    var start = lastBarTime;
-    for (var i = 0; i < drumDefinition.pattern.length; i++) {
-      var len = durationRounded(drumDefinition.pattern[i].len);
-      if (drumDefinition.pattern[i].pitch) {
-        drumTrack.push({
-          cmd: 'note',
-          pitch: drumDefinition.pattern[i].pitch,
-          volume: drumDefinition.pattern[i].velocity,
-          start: start,
-          duration: len,
-          gap: 0,
-          instrument: drumInstrument
-        });
-      }
-      start += len;
-    }
-  }
-  function findOctaves(tracks, detuneCents) {
-    var timing = {};
-    for (var i = 0; i < tracks.length; i++) {
-      for (var j = 0; j < tracks[i].length; j++) {
-        var note = tracks[i][j];
-        if (note.cmd === "note") {
-          if (timing[note.start] === undefined) timing[note.start] = [];
-          timing[note.start].push({
-            track: i,
-            event: j,
-            pitch: note.pitch
-          });
-        }
-      }
-    }
-    var keys = Object.keys(timing);
-    for (i = 0; i < keys.length; i++) {
-      var arr = timing[keys[i]];
-      if (arr.length > 1) {
-        arr = arr.sort(function (a, b) {
-          return a.pitch - b.pitch;
-        });
-        var topEvent = arr[arr.length - 1];
-        var topNote = topEvent.pitch % 12;
-        var found = false;
-        for (j = 0; !found && j < arr.length - 1; j++) {
-          if (arr[j].pitch % 12 === topNote) found = true;
-        }
-        if (found) {
-          var event = tracks[topEvent.track][topEvent.event];
-          if (!event.cents) event.cents = 0;
-          event.cents += detuneCents;
-        }
-      }
-    }
-  }
-})();
-module.exports = flatten;
-
-/***/ }),
-
-/***/ "./src/synth/abc_midi_renderer.js":
-/*!****************************************!*\
-  !*** ./src/synth/abc_midi_renderer.js ***!
-  \****************************************/
-/***/ (function(module, __unused_webpack_exports, __webpack_require__) {
-
-//    abc_midi_renderer.js: Create the actual format for the midi.
-
-var centsToFactor = __webpack_require__(/*! ./cents-to-factor */ "./src/synth/cents-to-factor.js");
-var rendererFactory;
-(function () {
-  "use strict";
-
-  function setAttributes(elm, attrs) {
-    for (var attr in attrs) {
-      if (attrs.hasOwnProperty(attr)) elm.setAttribute(attr, attrs[attr]);
-    }
-    return elm;
-  }
-  function Midi() {
-    this.trackstrings = "";
-    this.trackcount = 0;
-    this.noteOnAndChannel = "%90";
-    this.noteOffAndChannel = "%80";
-  }
-  Midi.prototype.setTempo = function (qpm) {
-    if (this.trackcount === 0) {
-      this.startTrack();
-      this.track += "%00%FF%51%03" + toHex(Math.round(60000000 / qpm), 6);
-      this.endTrack();
-    }
-  };
-  Midi.prototype.setGlobalInfo = function (qpm, name, key, time) {
-    if (this.trackcount === 0) {
-      this.startTrack();
-      var divisions = Math.round(60000000 / qpm);
-      // Add the tempo
-      this.track += "%00%FF%51%03" + toHex(divisions, 6);
-      if (key) this.track += keySignature(key);
-      if (time) this.track += timeSignature(time);
-      if (name) {
-        this.track += encodeString(name, "%01");
-      }
-      this.endTrack();
-    }
-  };
-  Midi.prototype.startTrack = function () {
-    this.noteWarped = {};
-    this.track = "";
-    this.trackName = "";
-    this.trackInstrument = "";
-    this.silencelength = 0;
-    this.trackcount++;
-    if (this.instrument) {
-      this.setInstrument(this.instrument);
-    }
-  };
-  Midi.prototype.endTrack = function () {
-    this.track = this.trackName + this.trackInstrument + this.track;
-    var tracklength = toHex(this.track.length / 3 + 4, 8);
-    this.track = "MTrk" + tracklength +
-    // track header
-    this.track + '%00%FF%2F%00'; // track end
-    this.trackstrings += this.track;
-  };
-  Midi.prototype.setText = function (type, text) {
-    // MIDI defines the following types of events:
-    //FF 01 len text Text Event
-    //FF 02 len text Copyright Notice
-    //FF 03 len text Sequence/Track Name
-    //FF 04 len text Instrument Name
-    //FF 05 len text Lyric
-    //FF 06 len text Marker
-    //FF 07 len text Cue Point
-    switch (type) {
-      case 'name':
-        this.trackName = encodeString(text, "%03");
-        break;
-    }
-  };
-  Midi.prototype.setInstrument = function (number) {
-    this.trackInstrument = "%00%C0" + toHex(number, 2);
-    this.instrument = number;
-  };
-  Midi.prototype.setChannel = function (number, pan) {
-    this.channel = number;
-    var ccPrefix = "%00%B" + this.channel.toString(16);
-    // Reset midi, in case it was set previously.
-    this.track += ccPrefix + "%79%00"; // Reset All Controllers
-    this.track += ccPrefix + "%40%00"; // Damper pedal
-    this.track += ccPrefix + "%5B%30"; // Effect 1 Depth (reverb)
-    // Translate pan as -1 to 1 to 0 to 127
-    if (!pan) pan = 0;
-    pan = Math.round((pan + 1) * 64);
-    this.track += ccPrefix + "%0A" + toHex(pan, 2); // Pan
-    this.track += ccPrefix + "%07%64"; // Channel Volume
-
-    this.noteOnAndChannel = "%9" + this.channel.toString(16);
-    this.noteOffAndChannel = "%8" + this.channel.toString(16);
-  };
-  var HALF_STEP = 4096; // For the pitch wheel - (i.e. the distance from C to C#)
-  Midi.prototype.startNote = function (pitch, loudness, cents) {
-    this.track += toDurationHex(this.silencelength); // only need to shift by amount of silence (if there is any)
-    this.silencelength = 0;
-    if (cents) {
-      // the pitch is altered so send a midi pitch wheel event
-      this.track += "%e" + this.channel.toString(16);
-      var bend = Math.round(centsToFactor(cents) * HALF_STEP);
-      this.track += to7BitHex(0x2000 + bend);
-      this.track += toDurationHex(0); // this all happens at once so there is a zero length here
-      this.noteWarped[pitch] = true;
-    }
-    this.track += this.noteOnAndChannel;
-    this.track += "%" + pitch.toString(16) + toHex(loudness, 2); //note
-  };
-
-  Midi.prototype.endNote = function (pitch) {
-    this.track += toDurationHex(this.silencelength); // only need to shift by amount of silence (if there is any)
-    this.silencelength = 0;
-    if (this.noteWarped[pitch]) {
-      // the pitch was altered so alter it back.
-      this.track += "%e" + this.channel.toString(16);
-      this.track += to7BitHex(0x2000);
-      this.track += toDurationHex(0); // this all happens at once so there is a zero length here
-      this.noteWarped[pitch] = false;
-    }
-    this.track += this.noteOffAndChannel;
-    this.track += "%" + pitch.toString(16) + "%00"; //end note
-  };
-
-  Midi.prototype.addRest = function (length) {
-    this.silencelength += length;
-    if (this.silencelength < 0) this.silencelength = 0;
-  };
-  Midi.prototype.getData = function () {
-    return "data:audio/midi," + "MThd%00%00%00%06%00%01" + toHex(this.trackcount, 4) + "%01%e0" +
-    // header
-    this.trackstrings;
-  };
-  Midi.prototype.embed = function (parent, noplayer) {
-    var data = this.getData();
-    var link = setAttributes(document.createElement('a'), {
-      href: data
-    });
-    link.innerHTML = "download midi";
-    parent.insertBefore(link, parent.firstChild);
-    if (noplayer) return;
-    var embed = setAttributes(document.createElement('embed'), {
-      src: data,
-      type: 'video/quicktime',
-      controller: 'true',
-      autoplay: 'false',
-      loop: 'false',
-      enablejavascript: 'true',
-      style: 'display:block; height: 20px;'
-    });
-    parent.insertBefore(embed, parent.firstChild);
-  };
-  function encodeString(str, cmdType) {
-    // If there are multi-byte chars, we don't know how long the string will be until we create it.
-    var nameArray = "";
-    for (var i = 0; i < str.length; i++) {
-      nameArray += toHex(str.charCodeAt(i), 2);
-    }
-    return "%00%FF" + cmdType + toHex(nameArray.length / 3, 2) + nameArray; // Each byte is represented by three chars "%XX", so divide by 3 to get the length.
-  }
-
-  function keySignature(key) {
-    //00 FF 5902 03 00 - key signature
-    if (!key || !key.accidentals) return "";
-    var hex = "%00%FF%59%02";
-    var sharpCount = 0;
-    var flatCount = 256;
-    for (var i = 0; i < key.accidentals.length; i++) {
-      if (key.accidentals[i].acc === "sharp") sharpCount++;else if (key.accidentals[i].acc === "flat") flatCount--;
-    }
-    var sig = flatCount !== 256 ? toHex(flatCount, 2) : toHex(sharpCount, 2);
-    var mode = key.mode === "m" ? "%01" : "%00";
-    return hex + sig + mode;
-  }
-  function timeSignature(time) {
-    //00 FF 58 04 04 02 30 08 - time signature
-    var hex = "%00%FF%58%04" + toHex(time.num, 2);
-    var dens = {
-      1: 0,
-      2: 1,
-      4: 2,
-      8: 3,
-      16: 4,
-      32: 5
-    };
-    var den = dens[time.den];
-    if (!den) return ""; // the denominator is not supported, so just don't include this.
-    hex += toHex(den, 2);
-    var clocks;
-    switch (time.num + "/" + time.den) {
-      case "2/4":
-      case "3/4":
-      case "4/4":
-      case "5/4":
-        clocks = 24;
-        break;
-      case "6/4":
-        clocks = 72;
-        break;
-      case "2/2":
-      case "3/2":
-      case "4/2":
-        clocks = 48;
-        break;
-      case "3/8":
-      case "6/8":
-      case "9/8":
-      case "12/8":
-        clocks = 36;
-        break;
-    }
-    if (!clocks) return ""; // time sig is not supported.
-    hex += toHex(clocks, 2);
-    return hex + "%08";
-  }
-
-  // s is assumed to be of even length
-  function encodeHex(s) {
-    var ret = "";
-    for (var i = 0; i < s.length; i += 2) {
-      ret += "%";
-      ret += s.substr(i, 2);
-    }
-    return ret;
-  }
-  function toHex(n, padding) {
-    var s = n.toString(16);
-    s = s.split(".")[0];
-    while (s.length < padding) {
-      s = "0" + s;
-    }
-    if (s.length > padding) s = s.substring(0, padding);
-    return encodeHex(s);
-  }
-  function to7BitHex(n) {
-    // this takes a number and shifts all digits from the 7th one to the left.
-    n = Math.round(n);
-    var lower = n % 128;
-    var higher = n - lower;
-    return toHex(higher * 2 + lower, 4);
-  }
-  function toDurationHex(n) {
-    var res = 0;
-    var a = [];
-
-    // cut up into 7 bit chunks;
-    n = Math.round(n);
-    while (n !== 0) {
-      a.push(n & 0x7F);
-      n = n >> 7;
-    }
-
-    // join the 7 bit chunks together, all but last chunk get leading 1
-    for (var i = a.length - 1; i >= 0; i--) {
-      res = res << 8;
-      var bits = a[i];
-      if (i !== 0) {
-        bits = bits | 0x80;
-      }
-      res = res | bits;
-    }
-    var padding = res.toString(16).length;
-    padding += padding % 2;
-    return toHex(res, padding);
-  }
-  rendererFactory = function rendererFactory() {
-    return new Midi();
-  };
-})();
-module.exports = rendererFactory;
-
-/***/ }),
-
-/***/ "./src/synth/abc_midi_sequencer.js":
-/*!*****************************************!*\
-  !*** ./src/synth/abc_midi_sequencer.js ***!
-  \*****************************************/
-/***/ (function(module, __unused_webpack_exports, __webpack_require__) {
-
-//    abc_midi_sequencer.js: Turn parsed abc into a linear series of events.
-
-var sequence;
-var parseCommon = __webpack_require__(/*! ../parse/abc_common */ "./src/parse/abc_common.js");
-var Repeats = __webpack_require__(/*! ./repeats */ "./src/synth/repeats.js");
-(function () {
-  "use strict";
-
-  var measureLength = 1; // This should be set by the meter, but just in case that is missing, we'll take a guess.
-  // The abc is provided to us line by line. It might have repeats in it. We want to rearrange the elements to
-  // be an array of voices with all the repeats embedded, and no lines. Then it is trivial to go through the events
-  // one at a time and turn it into midi.
-
-  var PERCUSSION_PROGRAM = 128;
-  sequence = function sequence(abctune, options) {
-    // Global options
-    options = options || {};
-    var qpm;
-    var program = options.program || 0; // The program if there isn't a program specified.
-    var transpose = options.midiTranspose || 0;
-    // If the tune has a visual transpose then that needs to be subtracted out because we are getting the visual object.
-    if (abctune.visualTranspose) transpose -= abctune.visualTranspose;
-    var channel = options.channel || 0;
-    var channelExplicitlySet = false;
-    var drumPattern = options.drum || "";
-    var drumBars = options.drumBars || 1;
-    var drumIntro = options.drumIntro || 0;
-    var drumOn = drumPattern !== "";
-    var drumOffAfterIntro = !!options.drumOff;
-    var style = []; // The note head style for each voice.
-    var rhythmHeadThisBar = false; // Rhythm notation was detected.
-    var crescendoSize = 50; // how much to increase or decrease volume when crescendo/diminuendo is encountered.
-
-    // All of the above overrides need to be integers
-    program = parseInt(program, 10);
-    transpose = parseInt(transpose, 10);
-    channel = parseInt(channel, 10);
-    if (channel === 10) program = PERCUSSION_PROGRAM;
-    drumPattern = drumPattern.split(" ");
-    drumBars = parseInt(drumBars, 10);
-    drumIntro = parseInt(drumIntro, 10);
-    var bagpipes = abctune.formatting.bagpipes; // If it is bagpipes, then the gracenotes are played on top of the main note.
-    if (bagpipes) program = 71;
-
-    // %%MIDI fermatafixed
-    // %%MIDI fermataproportional
-    // %%MIDI deltaloudness n
-    // %%MIDI gracedivider b
-    // %%MIDI ratio n m
-    // %%MIDI beat a b c n
-    // %%MIDI grace a/b
-    // %%MIDI trim x/y
-
-    // %MIDI gchordon
-    // %MIDI gchordoff
-    // %%MIDI bassprog 45
-    // %%MIDI chordprog 24
-    // %%MIDI chordname name n1 n2 n3 n4 n5 n6
-
-    //%%MIDI beat ⟨int1⟩ ⟨int2⟩ ⟨int3⟩ ⟨int4⟩: controls the volumes of the notes in a measure. The first note in a bar has volume ⟨int1⟩; other ‘strong’ notes have volume ⟨int2⟩ and all the rest have volume ⟨int3⟩. These values must be in the range 0–127. The parameter ⟨int4⟩ determines which notes are ‘strong’. If the time signature is x/y, then each note is given a position number k = 0, 1, 2. . . x-1 within each bar. If k is a multiple of ⟨int4⟩, then the note is ‘strong’.
-
-    var startingMidi = [];
-    if (abctune.formatting.midi) {
-      //console.log("MIDI Formatting:", abctune.formatting.midi);
-      var globals = abctune.formatting.midi;
-      if (globals.program && globals.program.length > 0) {
-        program = globals.program[0];
-        if (globals.program.length > 1) {
-          program = globals.program[1];
-          channel = globals.program[0];
-        }
-        channelExplicitlySet = true;
-      }
-      if (globals.transpose) transpose = globals.transpose[0];
-      if (globals.channel) {
-        channel = globals.channel[0];
-        channelExplicitlySet = true;
-      }
-      if (globals.drum) drumPattern = globals.drum;
-      if (globals.drumbars) drumBars = globals.drumbars[0];
-      if (globals.drumon) drumOn = true;
-      if (channel === 10) program = PERCUSSION_PROGRAM;
-      if (globals.beat) startingMidi.push({
-        el_type: 'beat',
-        beats: globals.beat
-      });
-      if (globals.nobeataccents) startingMidi.push({
-        el_type: 'beataccents',
-        value: false
-      });
-    }
-
-    // Specified options in abc string.
-
-    // If the tempo was passed in, use that.
-    // If the tempo is specified, use that.
-    // If there is a default, use that.
-    // Otherwise, use the default.
-    if (options.qpm) qpm = parseInt(options.qpm, 10);else if (abctune.metaText.tempo) qpm = interpretTempo(abctune.metaText.tempo, abctune.getBeatLength());else if (options.defaultQpm) qpm = options.defaultQpm;else qpm = 180; // The tempo if there isn't a tempo specified.
-
-    var startVoice = [];
-    if (bagpipes) startVoice.push({
-      el_type: 'bagpipes'
-    });
-    startVoice.push({
-      el_type: 'instrument',
-      program: program
-    });
-    if (channel) startVoice.push({
-      el_type: 'channel',
-      channel: channel
-    });
-    if (transpose) startVoice.push({
-      el_type: 'transpose',
-      transpose: transpose
-    });
-    startVoice.push({
-      el_type: 'tempo',
-      qpm: qpm
-    });
-    for (var ss = 0; ss < startingMidi.length; ss++) {
-      startVoice.push(startingMidi[ss]);
-    }
-
-    // the relevant part of the input structure is:
-    // abctune
-    //		array lines
-    //			array staff
-    //				object key
-    //				object meter
-    //				array voices
-    //					array abcelem
-
-    // visit each voice completely in turn
-    var voices = [];
-    var clefTransposeActive = [];
-    var inCrescendo = [];
-    var inDiminuendo = [];
-    var durationCounter = [0];
-    var tempoChanges = {};
-    tempoChanges["0"] = {
-      el_type: 'tempo',
-      qpm: qpm,
-      timing: 0
-    };
-    var currentVolume;
-    var repeats = [];
-    var startingDrumSet = false;
-    var lines = abctune.lines; //abctune.deline(); TODO-PER: can switch to this, then simplify the loops below.
-    for (var i = 0; i < lines.length; i++) {
-      // For each group of staff lines in the tune.
-      var line = lines[i];
-      if (line.staff) {
-        var setDynamics = function setDynamics(elem) {
-          var volumes = {
-            //stressBeat1, stressBeatDown, stressBeatUp
-            'pppp': [15, 10, 5, 1],
-            'ppp': [30, 20, 10, 1],
-            'pp': [45, 35, 20, 1],
-            'p': [60, 50, 35, 1],
-            'mp': [75, 65, 50, 1],
-            'mf': [90, 80, 65, 1],
-            'f': [105, 95, 80, 1],
-            'ff': [120, 110, 95, 1],
-            'fff': [127, 125, 110, 1],
-            'ffff': [127, 125, 110, 1]
-          };
-          var dynamicType;
-          if (elem.decoration) {
-            if (elem.decoration.indexOf('pppp') >= 0) dynamicType = 'pppp';else if (elem.decoration.indexOf('ppp') >= 0) dynamicType = 'ppp';else if (elem.decoration.indexOf('pp') >= 0) dynamicType = 'pp';else if (elem.decoration.indexOf('p') >= 0) dynamicType = 'p';else if (elem.decoration.indexOf('mp') >= 0) dynamicType = 'mp';else if (elem.decoration.indexOf('mf') >= 0) dynamicType = 'mf';else if (elem.decoration.indexOf('f') >= 0) dynamicType = 'f';else if (elem.decoration.indexOf('ff') >= 0) dynamicType = 'ff';else if (elem.decoration.indexOf('fff') >= 0) dynamicType = 'fff';else if (elem.decoration.indexOf('ffff') >= 0) dynamicType = 'ffff';
-            if (dynamicType) {
-              currentVolume = volumes[dynamicType].slice(0);
-              var volumesPerNotePitch = [currentVolume];
-              if (Array.isArray(elem.decoration)) {
-                volumesPerNotePitch = [];
-                elem.decoration.forEach(function (d) {
-                  if (d in volumes) volumesPerNotePitch.push(volumes[d].slice(0));
-                });
-              }
-              voices[voiceNumber].push({
-                el_type: 'beat',
-                beats: currentVolume.slice(0),
-                volumesPerNotePitch: volumesPerNotePitch
-              });
-              inCrescendo[k] = false;
-              inDiminuendo[k] = false;
-            }
-            if (elem.decoration.indexOf("crescendo(") >= 0) {
-              var n = numNotesToDecoration(voice, v, "crescendo)");
-              var top = Math.min(127, currentVolume[0] + crescendoSize);
-              var endDec = endingVolume(voice, v + n + 1, Object.keys(volumes));
-              if (endDec) top = volumes[endDec][0];
-              if (n > 0) inCrescendo[k] = Math.floor((top - currentVolume[0]) / n);else inCrescendo[k] = false;
-              inDiminuendo[k] = false;
-            } else if (elem.decoration.indexOf("crescendo)") >= 0) {
-              inCrescendo[k] = false;
-            } else if (elem.decoration.indexOf("diminuendo(") >= 0) {
-              var n2 = numNotesToDecoration(voice, v, "diminuendo)");
-              var bottom = Math.max(15, currentVolume[0] - crescendoSize);
-              var endDec2 = endingVolume(voice, v + n2 + 1, Object.keys(volumes));
-              if (endDec2) bottom = volumes[endDec2][0];
-              inCrescendo[k] = false;
-              if (n2 > 0) inDiminuendo[k] = Math.floor((bottom - currentVolume[0]) / n2);else inDiminuendo[k] = false;
-            } else if (elem.decoration.indexOf("diminuendo)") >= 0) {
-              inDiminuendo[k] = false;
-            }
-          }
-        };
-        var staves = line.staff;
-        var voiceNumber = 0;
-        for (var j = 0; j < staves.length; j++) {
-          var staff = staves[j];
-          if (staff.clef && staff.clef.type === "TAB") continue;
-
-          // For each staff line
-          for (var k = 0; k < staff.voices.length; k++) {
-            // For each voice in a staff line
-            var voice = staff.voices[k];
-            if (!voices[voiceNumber]) {
-              voices[voiceNumber] = [].concat(JSON.parse(JSON.stringify(startVoice)));
-              var voiceName = getTrackTitle(line.staff, voiceNumber);
-              if (voiceName) voices[voiceNumber].unshift({
-                el_type: "name",
-                trackName: voiceName
-              });
-              repeats[voiceNumber] = new Repeats(voices[voiceNumber]);
-            }
-            // Negate any transposition for the percussion staff.
-            if (transpose && staff.clef.type === "perc") voices[voiceNumber].push({
-              el_type: 'transpose',
-              transpose: 0
-            });
-            if (staff.clef && staff.clef.type === 'perc' && !channelExplicitlySet) {
-              for (var cl = 0; cl < voices[voiceNumber].length; cl++) {
-                if (voices[voiceNumber][cl].el_type === 'instrument') voices[voiceNumber][cl].program = PERCUSSION_PROGRAM;
-              }
-            } else if (staff.key) {
-              addKey(voices[voiceNumber], staff.key);
-            }
-            if (staff.meter) {
-              addMeter(voices[voiceNumber], staff.meter);
-            }
-            if (!startingDrumSet && drumOn) {
-              // drum information is only needed once, so use the first line and track 0.
-              voices[voiceNumber].push({
-                el_type: 'drum',
-                params: {
-                  pattern: drumPattern,
-                  bars: drumBars,
-                  on: drumOn,
-                  intro: drumIntro
-                }
-              });
-              startingDrumSet = true;
-            }
-            if (staff.clef && staff.clef.type !== "perc" && staff.clef.transpose) {
-              staff.clef.el_type = 'clef';
-              voices[voiceNumber].push({
-                el_type: 'transpose',
-                transpose: staff.clef.transpose
-              });
-              clefTransposeActive[voiceNumber] = false;
-            }
-            if (staff.clef && staff.clef.type) {
-              if (staff.clef.type.indexOf("-8") >= 0) {
-                voices[voiceNumber].push({
-                  el_type: 'transpose',
-                  transpose: -12
-                });
-                clefTransposeActive[voiceNumber] = true;
-              } else if (staff.clef.type.indexOf("+8") >= 0) {
-                voices[voiceNumber].push({
-                  el_type: 'transpose',
-                  transpose: 12
-                });
-                clefTransposeActive[voiceNumber] = true;
-              } else {
-                // if we had a previous treble+8 and now have a regular clef, then cancel the transposition
-                if (clefTransposeActive[voiceNumber]) {
-                  voices[voiceNumber].push({
-                    el_type: 'transpose',
-                    transpose: 0
-                  });
-                  clefTransposeActive[voiceNumber] = false;
-                }
-              }
-            }
-            if (abctune.formatting.midi && abctune.formatting.midi.drumoff) {
-              // If there is a drum off command right at the beginning it is put in the metaText instead of the stream,
-              // so we will just insert it here.
-              voices[voiceNumber].push({
-                el_type: 'bar'
-              });
-              voices[voiceNumber].push({
-                el_type: 'drum',
-                params: {
-                  pattern: "",
-                  on: false
-                }
-              });
-            }
-            var noteEventsInBar = 0;
-            var tripletMultiplier = 0;
-            var tripletDurationTotal = 0; // try to mitigate the js rounding problems.
-            var tripletDurationCount = 0;
-            currentVolume = [105, 95, 85, 1];
-            for (var v = 0; v < voice.length; v++) {
-              // For each element in a voice
-              var elem = voice[v];
-              switch (elem.el_type) {
-                case "note":
-                  if (inCrescendo[k]) {
-                    currentVolume[0] += inCrescendo[k];
-                    currentVolume[1] += inCrescendo[k];
-                    currentVolume[2] += inCrescendo[k];
-                    voices[voiceNumber].push({
-                      el_type: 'beat',
-                      beats: currentVolume.slice(0)
-                    });
-                  }
-                  if (inDiminuendo[k]) {
-                    currentVolume[0] += inDiminuendo[k];
-                    currentVolume[1] += inDiminuendo[k];
-                    currentVolume[2] += inDiminuendo[k];
-                    voices[voiceNumber].push({
-                      el_type: 'beat',
-                      beats: currentVolume.slice(0)
-                    });
-                  }
-                  setDynamics(elem);
-
-                  // regular items are just pushed.
-                  if (!elem.rest || elem.rest.type !== 'spacer') {
-                    var noteElem = {
-                      elem: elem,
-                      el_type: "note",
-                      timing: durationCounter[voiceNumber]
-                    }; // Make a copy so that modifications aren't kept except for adding the midiPitches
-                    if (elem.style) noteElem.style = elem.style;else if (style[voiceNumber]) noteElem.style = style[voiceNumber];
-                    noteElem.duration = elem.duration === 0 ? 0.25 : elem.duration;
-                    if (elem.startTriplet) {
-                      tripletMultiplier = elem.tripletMultiplier;
-                      tripletDurationTotal = elem.startTriplet * tripletMultiplier * elem.duration;
-                      if (elem.startTriplet !== elem.tripletR) {
-                        // most commonly (3:2:2
-                        if (v + elem.tripletR <= voice.length) {
-                          var durationTotal = 0;
-                          for (var w = v; w < v + elem.tripletR; w++) {
-                            durationTotal += voice[w].duration;
-                          }
-                          tripletDurationTotal = tripletMultiplier * durationTotal;
-                        }
-                      }
-                      noteElem.duration = noteElem.duration * tripletMultiplier;
-                      noteElem.duration = Math.round(noteElem.duration * 1000000) / 1000000;
-                      tripletDurationCount = noteElem.duration;
-                    } else if (tripletMultiplier) {
-                      if (elem.endTriplet) {
-                        tripletMultiplier = 0;
-                        noteElem.duration = Math.round((tripletDurationTotal - tripletDurationCount) * 1000000) / 1000000;
-                      } else {
-                        noteElem.duration = noteElem.duration * tripletMultiplier;
-                        noteElem.duration = Math.round(noteElem.duration * 1000000) / 1000000;
-                        tripletDurationCount += noteElem.duration;
-                      }
-                    }
-                    if (elem.rest) noteElem.rest = elem.rest;
-                    if (elem.decoration) noteElem.decoration = elem.decoration.slice(0);
-                    if (elem.pitches) noteElem.pitches = parseCommon.cloneArray(elem.pitches);
-                    if (elem.gracenotes) noteElem.gracenotes = parseCommon.cloneArray(elem.gracenotes);
-                    if (elem.chord) noteElem.chord = parseCommon.cloneArray(elem.chord);
-                    voices[voiceNumber].push(noteElem);
-                    if (elem.style === "rhythm") {
-                      rhythmHeadThisBar = true;
-                      chordVoiceOffThisBar(voices);
-                    }
-                    noteEventsInBar++;
-                    durationCounter[voiceNumber] += noteElem.duration;
-                  }
-                  break;
-                case "key":
-                case "keySignature":
-                  addKey(voices[voiceNumber], elem);
-                  break;
-                case "meter":
-                  addMeter(voices[voiceNumber], elem);
-                  break;
-                case "clef":
-                  // need to keep this to catch the "transpose" element.
-                  if (elem.transpose) voices[voiceNumber].push({
-                    el_type: 'transpose',
-                    transpose: elem.transpose
-                  });
-                  if (elem.type) {
-                    if (elem.type.indexOf("-8") >= 0) voices[voiceNumber].push({
-                      el_type: 'transpose',
-                      transpose: -12
-                    });else if (elem.type.indexOf("+8") >= 0) voices[voiceNumber].push({
-                      el_type: 'transpose',
-                      transpose: 12
-                    });
-                  }
-                  break;
-                case "tempo":
-                  qpm = interpretTempo(elem, abctune.getBeatLength());
-                  voices[voiceNumber].push({
-                    el_type: 'tempo',
-                    qpm: qpm,
-                    timing: durationCounter[voiceNumber]
-                  });
-                  tempoChanges['' + durationCounter[voiceNumber]] = {
-                    el_type: 'tempo',
-                    qpm: qpm,
-                    timing: durationCounter[voiceNumber]
-                  };
-                  break;
-                case "bar":
-                  if (noteEventsInBar > 0)
-                    // don't add two bars in a row.
-                    voices[voiceNumber].push({
-                      el_type: 'bar'
-                    }); // We need the bar marking to reset the accidentals.
-                  setDynamics(elem);
-                  noteEventsInBar = 0;
-                  repeats[voiceNumber].addBar(elem, voiceNumber);
-                  rhythmHeadThisBar = false;
-                  break;
-                case 'style':
-                  style[voiceNumber] = elem.head;
-                  break;
-                case 'timeSignature':
-                  voices[voiceNumber].push(interpretMeter(elem));
-                  break;
-                case 'part':
-                  // TODO-PER: If there is a part section in the header, then this should probably affect the repeats.
-                  break;
-                case 'stem':
-                case 'scale':
-                case 'break':
-                case 'font':
-                  // These elements don't affect sound
-                  break;
-                case 'midi':
-                  //console.log("MIDI inline", elem); // TODO-PER: for debugging. Remove this.
-                  var drumChange = false;
-                  switch (elem.cmd) {
-                    case "drumon":
-                      drumOn = true;
-                      drumChange = true;
-                      break;
-                    case "drumoff":
-                      drumOn = false;
-                      drumChange = true;
-                      break;
-                    case "drum":
-                      drumPattern = elem.params;
-                      drumChange = true;
-                      break;
-                    case "drumbars":
-                      drumBars = elem.params[0];
-                      drumChange = true;
-                      break;
-                    case "drummap":
-                      // This is handled before getting here so it can be ignored.
-                      break;
-                    case "channel":
-                      // There's not much needed for the channel except to look out for the percussion channel
-                      if (elem.params[0] === 10) voices[voiceNumber].push({
-                        el_type: 'instrument',
-                        program: PERCUSSION_PROGRAM
-                      });
-                      break;
-                    case "program":
-                      addIfDifferent(voices[voiceNumber], {
-                        el_type: 'instrument',
-                        program: elem.params[0]
-                      });
-                      channelExplicitlySet = true;
-                      break;
-                    case "transpose":
-                      voices[voiceNumber].push({
-                        el_type: 'transpose',
-                        transpose: elem.params[0]
-                      });
-                      break;
-                    case "gchordoff":
-                      voices[voiceNumber].push({
-                        el_type: 'gchordOn',
-                        tacet: true
-                      });
-                      break;
-                    case "gchordon":
-                      voices[voiceNumber].push({
-                        el_type: 'gchordOn',
-                        tacet: false
-                      });
-                      break;
-                    case "beat":
-                      voices[voiceNumber].push({
-                        el_type: 'beat',
-                        beats: elem.params
-                      });
-                      break;
-                    case "nobeataccents":
-                      voices[voiceNumber].push({
-                        el_type: 'beataccents',
-                        value: false
-                      });
-                      break;
-                    case "beataccents":
-                      voices[voiceNumber].push({
-                        el_type: 'beataccents',
-                        value: true
-                      });
-                      break;
-                    case "vol":
-                    case "volinc":
-                      voices[voiceNumber].push({
-                        el_type: elem.cmd,
-                        volume: elem.params[0]
-                      });
-                      break;
-                    case "swing":
-                    case "gchord":
-                    case "bassvol":
-                    case "chordvol":
-                      voices[voiceNumber].push({
-                        el_type: elem.cmd,
-                        param: elem.params[0]
-                      });
-                      break;
-                    case "bassprog": // MAE 22 May 2024
-                    case "chordprog":
-                      // MAE 22 May 2024
-                      voices[voiceNumber].push({
-                        el_type: elem.cmd,
-                        value: elem.params[0],
-                        octaveShift: elem.params[1]
-                      });
-                      break;
-
-                    // MAE 23 Jun 2024
-                    case "gchordbars":
-                      voices[voiceNumber].push({
-                        el_type: elem.cmd,
-                        param: elem.params[0]
-                      });
-                      break;
-                    default:
-                      console.log("MIDI seq: midi cmd not handled: ", elem.cmd, elem);
-                  }
-                  if (drumChange) {
-                    voices[0].push({
-                      el_type: 'drum',
-                      params: {
-                        pattern: drumPattern,
-                        bars: drumBars,
-                        intro: drumIntro,
-                        on: drumOn
-                      }
-                    });
-                    startingDrumSet = true;
-                  }
-                  break;
-                default:
-                  console.log("MIDI: element type " + elem.el_type + " not handled.");
-              }
-            }
-            voiceNumber++;
-            if (!durationCounter[voiceNumber]) durationCounter[voiceNumber] = 0;
-          }
-        }
-      }
-    }
-    for (var r = 0; r < repeats.length; r++) {
-      voices[r] = repeats[r].resolveRepeats();
-    }
-
-    // If there are tempo changes, make sure they are in all the voices. This must be done post process because all the elements in all the voices need to be created first.
-    insertTempoChanges(voices, tempoChanges);
-    if (drumIntro) {
-      var pickups = abctune.getPickupLength();
-      // add some measures of rests to the start of each track.
-      for (var vv = 0; vv < voices.length; vv++) {
-        var insertPoint = 0;
-        while (voices[vv][insertPoint].el_type !== "note" && voices[vv].length > insertPoint) {
-          insertPoint++;
-        }
-        if (voices[vv].length > insertPoint) {
-          for (var w = 0; w < drumIntro; w++) {
-            // If it is the last measure of intro, subtract the pickups.
-            if (pickups === 0 || w < drumIntro - 1) {
-              voices[vv].splice(insertPoint, 0, {
-                el_type: "note",
-                rest: {
-                  type: "rest"
-                },
-                duration: measureLength
-              }, {
-                el_type: "bar"
-              });
-              insertPoint += 2;
-            } else {
-              voices[vv].splice(insertPoint++, 0, {
-                el_type: "note",
-                rest: {
-                  type: "rest"
-                },
-                duration: measureLength - pickups
-              });
-            }
-          }
-          if (drumOffAfterIntro) {
-            drumOn = false;
-            voices[vv].splice(insertPoint++, 0, {
-              el_type: 'drum',
-              params: {
-                pattern: drumPattern,
-                bars: drumBars,
-                intro: drumIntro,
-                on: drumOn
-              }
-            });
-            drumOffAfterIntro = false;
-          }
-        }
-      }
-    }
-    if (voices.length > 0 && voices[0].length > 0) {
-      voices[0][0].pickupLength = abctune.getPickupLength();
-    }
-    return voices;
-  };
-  function numNotesToDecoration(voice, start, decoration) {
-    var counter = 0;
-    for (var i = start + 1; i < voice.length; i++) {
-      if (voice[i].el_type === "note") counter++;
-      if (voice[i].decoration && voice[i].decoration.indexOf(decoration) >= 0) return counter;
-    }
-    return counter;
-  }
-  function endingVolume(voice, start, volumeDecorations) {
-    var end = Math.min(voice.length, start + 3); // If we have a volume within a couple notes of the end then assume that is the destination.
-    for (var i = start; i < end; i++) {
-      if (voice[i].el_type === "note") {
-        if (voice[i].decoration) {
-          for (var j = 0; j < voice[i].decoration.length; j++) {
-            if (volumeDecorations.indexOf(voice[i].decoration[j]) >= 0) return voice[i].decoration[j];
-          }
-        }
-      }
-    }
-    return null;
-  }
-  function insertTempoChanges(voices, tempoChanges) {
-    if (!tempoChanges || tempoChanges.length === 0) return;
-    var changePositions = Object.keys(tempoChanges);
-    for (var i = 0; i < voices.length; i++) {
-      var voice = voices[i];
-      var lastTempo = tempoChanges['0'] ? tempoChanges['0'].qpm : 0; // Don't insert redundant changes. This happens normally when repeating from the beginning, but could happen anywhere that there is a tempo marking that is the same as the last one.
-      for (var j = 0; j < voice.length; j++) {
-        var el = voice[j];
-        if (el.el_type === "tempo") lastTempo = el.qpm;
-        if (changePositions.indexOf('' + el.timing) >= 0 && lastTempo !== tempoChanges['' + el.timing].qpm) {
-          lastTempo = tempoChanges['' + el.timing].qpm;
-          if (el.el_type === "tempo") {
-            el.qpm = tempoChanges['' + el.timing].qpm;
-            j++; // when there is a tempo element the next element has the same timing and we don't want it to match the second time.
-          } else {
-            //console.log("tempo position", i, j, el);
-            voices[i].splice(j, 0, {
-              el_type: "tempo",
-              qpm: tempoChanges['' + el.timing].qpm,
-              timing: el.timing
-            });
-            j += 2; // skip the element we just inserted.
-          }
-        }
-      }
-    }
-  }
-
-  function chordVoiceOffThisBar(voices) {
-    for (var i = 0; i < voices.length; i++) {
-      var voice = voices[i];
-      var j = voice.length - 1;
-      while (j >= 0 && voice[j].el_type !== 'bar') {
-        voice[j].noChordVoice = true;
-        j--;
-      }
-    }
-  }
-  function getTrackTitle(staff, voiceNumber) {
-    if (!staff || staff.length <= voiceNumber || !staff[voiceNumber].title) return undefined;
-    return staff[voiceNumber].title.join(" ");
-  }
-  function interpretTempo(element, beatLength) {
-    var duration = 1 / 4;
-    if (element.duration) {
-      duration = element.duration[0];
-    }
-    var bpm = 60;
-    if (element.bpm) {
-      bpm = element.bpm;
-    }
-    // The tempo is defined with a beat length of "duration". If that isn't the natural beat length then there is a translation.
-    return duration * bpm / beatLength;
-  }
-  function interpretMeter(element) {
-    var meter;
-    switch (element.type) {
-      case "common_time":
-        meter = {
-          el_type: 'meter',
-          num: 4,
-          den: 4
-        };
-        measureLength = 4 / 4;
-        break;
-      case "cut_time":
-        meter = {
-          el_type: 'meter',
-          num: 2,
-          den: 2
-        };
-        measureLength = 2 / 2;
-        break;
-      case "specified":
-        // TODO-PER: only taking the first meter, so the complex meters are not handled.
-        var num = 0;
-        if (element.value && element.value.length > 0 && element.value[0].num.indexOf('+') > 0) {
-          var parts = element.value[0].num.split('+');
-          for (var i = 0; i < parts.length; i++) {
-            num += parseInt(parts[i], 10);
-          }
-        } else num = parseInt(element.value[0].num, 10);
-        meter = {
-          el_type: 'meter',
-          num: num,
-          den: element.value[0].den
-        };
-        measureLength = num / parseInt(element.value[0].den, 10);
-        break;
-      default:
-        // This should never happen.
-        meter = {
-          el_type: 'meter'
-        };
-        measureLength = 1;
-    }
-    return meter;
-  }
-  function removeNaturals(accidentals) {
-    var acc = [];
-    for (var i = 0; i < accidentals.length; i++) {
-      if (accidentals[i].acc !== "natural") acc.push(accidentals[i]);
-    }
-    return acc;
-  }
-  function addKey(arr, key) {
-    var newKey;
-    if (key.root === 'HP') newKey = {
-      el_type: 'key',
-      accidentals: [{
-        acc: 'natural',
-        note: 'g'
-      }, {
-        acc: 'sharp',
-        note: 'f'
-      }, {
-        acc: 'sharp',
-        note: 'c'
-      }]
-    };else newKey = {
-      el_type: 'key',
-      accidentals: removeNaturals(key.accidentals)
-    };
-    addIfDifferent(arr, newKey);
-  }
-  function addMeter(arr, meter) {
-    var newMeter = interpretMeter(meter);
-    addIfDifferent(arr, newMeter);
-  }
-  function addIfDifferent(arr, item) {
-    for (var i = arr.length - 1; i >= 0; i--) {
-      if (arr[i].el_type === item.el_type) {
-        if (JSON.stringify(arr[i]) !== JSON.stringify(item)) arr.push(item);
-        return;
-      }
-    }
-    arr.push(item);
-  }
-})();
-module.exports = sequence;
-
-/***/ }),
-
 /***/ "./src/synth/active-audio-context.js":
 /*!*******************************************!*\
   !*** ./src/synth/active-audio-context.js ***!
@@ -14092,904 +11959,6 @@ function centsToFactor(cents) {
   return Math.pow(2, cents / 1200);
 }
 module.exports = centsToFactor;
-
-/***/ }),
-
-/***/ "./src/synth/chord-track.js":
-/*!**********************************!*\
-  !*** ./src/synth/chord-track.js ***!
-  \**********************************/
-/***/ (function(module) {
-
-//
-// The algorithm for chords is:
-// - The chords are done in a separate track.
-// - If there are notes before the first chord, then put that much silence to start the track.
-// - The pattern of chord expression depends on the meter, and how many chords are in a measure.
-// - There is a possibility that a measure will have an incorrect number of beats, if that is the case, then
-// start the pattern anew on the next measure number.
-// - If a chord root is not A-G, then ignore it as if the chord wasn't there at all.
-// - If a chord modification isn't in our supported list, change it to a major triad.
-//
-// - There is a standard pattern of boom-chick for each time sig, or it can be overridden.
-// - For any unrecognized meter, play the full chord on each beat.
-//
-//	- If there is a chord specified that is not on a beat, move it earlier to the previous beat, unless there is already a chord on that beat.
-//	- Otherwise, move it later, unless there is already a chord on that beat.
-// 	- Otherwise, ignore it. (TODO-PER: expand this as more support is added.)
-//
-// If there is any note in the melody that has a rhythm head, then assume the melody controls the rhythm, so there is no chord added for that entire measure.
-
-var ChordTrack = function ChordTrack(numVoices, chordsOff, midiOptions, meter) {
-  this.chordTrack = [];
-  this.chordTrackFinished = false;
-  this.chordChannel = numVoices; // first free channel for chords
-  this.currentChords = [];
-  this.lastChord;
-  this.chordLastBar;
-  this.chordsOff = !!chordsOff;
-  this.gChordTacet = this.chordsOff;
-  this.hasRhythmHead = false;
-  this.transpose = 0;
-  this.lastBarTime = 0;
-  this.meter = meter;
-  this.tempoChangeFactor = 1;
-
-  // MAE 17 Jun 2024 - To allow for bass and chord instrument octave shifts
-  this.bassInstrument = midiOptions.bassprog && midiOptions.bassprog.length >= 1 ? midiOptions.bassprog[0] : 0;
-  this.chordInstrument = midiOptions.chordprog && midiOptions.chordprog.length >= 1 ? midiOptions.chordprog[0] : 0;
-
-  // MAE For octave shifted bass and chords
-  this.bassOctaveShift = midiOptions.bassprog && midiOptions.bassprog.length === 2 ? midiOptions.bassprog[1] : 0;
-  this.chordOctaveShift = midiOptions.chordprog && midiOptions.chordprog.length === 2 ? midiOptions.chordprog[1] : 0;
-  this.boomVolume = midiOptions.bassvol && midiOptions.bassvol.length === 1 ? midiOptions.bassvol[0] : 64;
-  this.chickVolume = midiOptions.chordvol && midiOptions.chordvol.length === 1 ? midiOptions.chordvol[0] : 48;
-
-  // This allows for an initial %%MIDI gchord with no string
-  if (midiOptions.gchord && midiOptions.gchord.length > 0) {
-    this.overridePattern = parseGChord(midiOptions.gchord[0]);
-  } else {
-    this.overridePattern = undefined;
-  }
-};
-ChordTrack.prototype.setMeter = function (meter) {
-  this.meter = meter;
-};
-ChordTrack.prototype.setTempoChangeFactor = function (tempoChangeFactor) {
-  this.tempoChangeFactor = tempoChangeFactor;
-};
-ChordTrack.prototype.setLastBarTime = function (lastBarTime) {
-  this.lastBarTime = lastBarTime;
-};
-ChordTrack.prototype.setTranspose = function (transpose) {
-  this.transpose = transpose;
-};
-ChordTrack.prototype.setRhythmHead = function (isRhythmHead, elem) {
-  this.hasRhythmHead = isRhythmHead;
-  var ePitches = [];
-  if (isRhythmHead) {
-    if (this.lastChord && this.lastChord.chick) {
-      for (var i2 = 0; i2 < this.lastChord.chick.length; i2++) {
-        var note2 = Object.assign({}, elem.pitches[0]);
-        note2.actualPitch = this.lastChord.chick[i2];
-        ePitches.push(note2);
-      }
-    }
-  }
-  return ePitches;
-};
-ChordTrack.prototype.barEnd = function (element) {
-  if (this.chordTrack.length > 0 && !this.chordTrackFinished) {
-    this.resolveChords(this.lastBarTime, timeToRealTime(element.time));
-    this.currentChords = [];
-  }
-  this.chordLastBar = this.lastChord;
-};
-ChordTrack.prototype.gChordOn = function (element) {
-  if (!this.chordsOff) this.gChordTacet = element.tacet;
-};
-ChordTrack.prototype.paramChange = function (element) {
-  switch (element.el_type) {
-    case "gchord":
-      // Skips gchord elements that don't have pattern strings
-      if (element.param && element.param.length > 0) {
-        this.overridePattern = parseGChord(element.param);
-
-        // Generate a default duration scale based on the pattern
-        //this.gchordduration = generateDefaultDurationScale(element.param);
-      } else this.overridePattern = undefined;
-      break;
-    case "bassprog":
-      this.bassInstrument = element.value;
-      if (element.octaveShift != undefined && element.octaveShift != null) {
-        this.bassOctaveShift = element.octaveShift;
-      } else {
-        this.bassOctaveShift = 0;
-      }
-      break;
-    case "chordprog":
-      this.chordInstrument = element.value;
-      if (element.octaveShift != undefined && element.octaveShift != null) {
-        this.chordOctaveShift = element.octaveShift;
-      } else {
-        this.chordOctaveShift = 0;
-      }
-      break;
-    case "bassvol":
-      this.boomVolume = element.param;
-      break;
-    case "chordvol":
-      this.chickVolume = element.param;
-      break;
-    default:
-      console.log("unhandled midi param", element);
-  }
-};
-ChordTrack.prototype.finish = function () {
-  if (!this.chordTrackEmpty())
-    // Don't do chords on more than one track, so turn off chord detection after we create it.
-    this.chordTrackFinished = true;
-};
-ChordTrack.prototype.addTrack = function (tracks) {
-  if (!this.chordTrackEmpty()) tracks.push(this.chordTrack);
-};
-ChordTrack.prototype.findChord = function (elem) {
-  if (this.gChordTacet) return 'break';
-
-  // TODO-PER: Just using the first chord if there are more than one.
-  if (this.chordTrackFinished || !elem.chord || elem.chord.length === 0) return null;
-
-  // Return the first annotation that is a regular chord: that is, it is in the default place or is a recognized "tacet" phrase.
-  for (var i = 0; i < elem.chord.length; i++) {
-    var ch = elem.chord[i];
-    if (ch.position === 'default') return ch.name;
-    if (this.breakSynonyms.indexOf(ch.name.toLowerCase()) >= 0) return 'break';
-  }
-  return null;
-};
-ChordTrack.prototype.interpretChord = function (name) {
-  // chords have the format:
-  // [root][acc][modifier][/][bass][acc]
-  // (The chord might be surrounded by parens. Just ignore them.)
-  // root must be present and must be from A-G.
-  // acc is optional and can be # or b
-  // The modifier can be a wide variety of things, like "maj7". As they are discovered, more are supported here.
-  // If there is a slash, then there is a bass note, which can be from A-G, with an optional acc.
-  // If the root is unrecognized, then "undefined" is returned and there is no chord.
-  // If the modifier is unrecognized, a major triad is returned.
-  // If the bass notes is unrecognized, it is ignored.
-  if (name.length === 0) return undefined;
-  if (name === 'break') return {
-    chick: []
-  };
-  var root = name.substring(0, 1);
-  if (root === '(') {
-    name = name.substring(1, name.length - 1);
-    if (name.length === 0) return undefined;
-    root = name.substring(0, 1);
-  }
-  var bass = this.basses[root];
-  if (!bass)
-    // If the bass note isn't listed, then this was an unknown root. Only A-G are accepted.
-    return undefined;
-  // Don't transpose the chords more than an octave.
-  var chordTranspose = this.transpose;
-  while (chordTranspose < -8) {
-    chordTranspose += 12;
-  }
-  while (chordTranspose > 8) {
-    chordTranspose -= 12;
-  }
-  bass += chordTranspose;
-
-  // MAE 31 Aug 2024 - For visual transpose backup range issue
-  // If transposed below A or above G, bring it back in the normal backup range
-  if (bass < 33) {
-    bass += 12;
-  } else if (bass > 44) {
-    bass -= 12;
-  }
-
-  // MAE 17 Jun 2024 - Supporting octave shifted bass and chords
-  var unshiftedBass = bass;
-  bass += this.bassOctaveShift * 12;
-  var bass2 = bass - 5; // The alternating bass is a 4th below
-  var chick;
-  if (name.length === 1) chick = this.chordNotes(bass, '');
-  var remaining = name.substring(1);
-  var acc = remaining.substring(0, 1);
-  if (acc === 'b' || acc === '♭') {
-    unshiftedBass--;
-    bass--;
-    bass2--;
-    remaining = remaining.substring(1);
-  } else if (acc === '#' || acc === '♯') {
-    unshiftedBass++;
-    bass++;
-    bass2++;
-    remaining = remaining.substring(1);
-  }
-  var arr = remaining.split('/');
-  chick = this.chordNotes(unshiftedBass, arr[0]);
-  // If the 5th is altered then the bass is altered. Normally the bass is 7 from the root, so adjust if it isn't.
-  if (chick.length >= 3) {
-    var fifth = chick[2] - chick[0];
-    bass2 = bass2 + fifth - 7;
-  }
-  if (arr.length === 2) {
-    var explicitBass = this.basses[arr[1].substring(0, 1)];
-    if (explicitBass) {
-      var bassAcc = arr[1].substring(1);
-      var bassShift = {
-        '#': 1,
-        '♯': 1,
-        'b': -1,
-        '♭': -1
-      }[bassAcc] || 0;
-      bass = this.basses[arr[1].substring(0, 1)] + bassShift + chordTranspose;
-
-      // MAE 22 May 2024 - Supporting octave shifted bass and chords
-      bass += this.bassOctaveShift * 12;
-      bass2 = bass;
-    }
-  }
-  return {
-    boom: bass,
-    boom2: bass2,
-    chick: chick
-  };
-};
-ChordTrack.prototype.chordNotes = function (bass, modifier) {
-  // accept either chord spelling
-  modifier = modifier.replace(/♭/g, 'b').replace(/♯/g, '#');
-  var intervals = chordIntervals[modifier];
-  if (!intervals) {
-    // If the chord isn't in our list, we can at least guess
-    // whether it is major or minor.
-    if (modifier.slice(0, 2).toLowerCase() === 'ma' || modifier[0] === 'M') intervals = chordIntervals.M;else if (modifier[0] === 'm' || modifier[0] === '-') intervals = chordIntervals.m;else intervals = chordIntervals.M;
-  }
-  bass += 12; // the chord is an octave above the bass note.
-
-  // MAE 22 May 2024 - For chick octave shift
-  bass += this.chordOctaveShift * 12;
-  var notes = [];
-  for (var i = 0; i < intervals.length; i++) {
-    notes.push(bass + intervals[i]);
-  }
-  return notes;
-};
-ChordTrack.prototype.writeNote = function (note, beatLength, volume, beat, noteLength, instrument) {
-  // undefined means there is a stop time.
-  if (note !== undefined) this.chordTrack.push({
-    cmd: 'note',
-    pitch: note,
-    volume: volume,
-    start: this.lastBarTime + beat * durationRounded(beatLength, this.tempoChangeFactor),
-    duration: durationRounded(noteLength, this.tempoChangeFactor),
-    gap: 0,
-    instrument: instrument
-  });
-};
-ChordTrack.prototype.chordTrackEmpty = function () {
-  var isEmpty = true;
-  for (var i = 0; i < this.chordTrack.length && isEmpty; i++) {
-    if (this.chordTrack[i].cmd === 'note') isEmpty = false;
-  }
-  return isEmpty;
-};
-ChordTrack.prototype.resolveChords = function (startTime, endTime) {
-  // If there is a rhythm head anywhere in the measure then don't add a separate rhythm track
-  if (this.hasRhythmHead) return;
-  var num = this.meter.num;
-  var den = this.meter.den;
-  var beatLength = 1 / den;
-  var noteLength = beatLength / 2;
-  var thisMeasureLength = parseInt(num, 10) / parseInt(den, 10);
-  var portionOfAMeasure = thisMeasureLength - (endTime - startTime) / this.tempoChangeFactor;
-  if (Math.abs(portionOfAMeasure) < 0.00001) portionOfAMeasure = 0;
-
-  // there wasn't a new chord this measure, so use the last chord declared.
-  // also the case where there is a chord declared in the measure, but not on its first beat.
-  if (this.currentChords.length === 0 || this.currentChords[0].beat !== 0) {
-    this.currentChords.unshift({
-      beat: 0,
-      chord: this.chordLastBar
-    });
-  }
-
-  //console.log(this.currentChords)
-  var currentChordsExpanded = expandCurrentChords(this.currentChords, 8 * num / den, beatLength);
-  //console.log(currentChordsExpanded)
-  var thisPattern = this.overridePattern ? this.overridePattern : this.rhythmPatterns[num + '/' + den];
-  if (portionOfAMeasure) {
-    thisPattern = [];
-    var beatsPresent = (endTime - startTime) / this.tempoChangeFactor * 8;
-    for (var p = 0; p < beatsPresent / 2; p += 2) {
-      thisPattern.push("chick");
-      thisPattern.push("");
-    }
-  }
-  if (!thisPattern) {
-    thisPattern = [];
-    for (var p = 0; p < 8 * num / den / 2; p++) {
-      thisPattern.push('chick');
-      thisPattern.push("");
-    }
-  }
-  var firstBoom = true;
-  // If the pattern is overridden, it might be longer than the length of a measure. If so, then ignore the rest of it
-  var minLength = Math.min(thisPattern.length, currentChordsExpanded.length);
-  for (var p = 0; p < minLength; p++) {
-    if (p > 0 && currentChordsExpanded[p - 1] && currentChordsExpanded[p] && currentChordsExpanded[p - 1].boom !== currentChordsExpanded[p].boom) firstBoom = true;
-    var type = thisPattern[p];
-    var isBoom = type.indexOf('boom') >= 0;
-    // If we changed chords at a time when we're not expecting a bass note, then add an extra bass note in if the first thing in the pattern is a bass note.
-    var newBass = !isBoom && p !== 0 && thisPattern[0].indexOf('boom') >= 0 && (!currentChordsExpanded[p - 1] || currentChordsExpanded[p - 1].boom !== currentChordsExpanded[p].boom);
-    var pitches = resolvePitch(currentChordsExpanded[p], type, firstBoom, newBass);
-    if (isBoom) firstBoom = false;
-    for (var oo = 0; oo < pitches.length; oo++) {
-      this.writeNote(pitches[oo], 0.125, isBoom || newBass ? this.boomVolume : this.chickVolume, p, noteLength, isBoom || newBass ? this.bassInstrument : this.chordInstrument);
-      if (newBass) newBass = false;else isBoom = false; // only the first note in a chord is a bass note. This handles the case where bass and chord are played at the same time.
-    }
-  }
-
-  return;
-};
-ChordTrack.prototype.processChord = function (elem) {
-  if (this.chordTrackFinished) return;
-  var chord = this.findChord(elem);
-  if (chord) {
-    var c = this.interpretChord(chord);
-    // If this isn't a recognized chord, just completely ignore it.
-    if (c) {
-      // If we ever have a chord in this voice, then we add the chord track.
-      // However, if there are chords on more than one voice, then just use the first voice.
-      if (this.chordTrack.length === 0) {
-        this.chordTrack.push({
-          cmd: 'program',
-          channel: this.chordChannel,
-          instrument: this.chordInstrument
-        });
-      }
-      this.lastChord = c;
-      var barBeat = calcBeat(this.lastBarTime, timeToRealTime(elem.time));
-      this.currentChords.push({
-        chord: this.lastChord,
-        beat: barBeat,
-        start: timeToRealTime(elem.time)
-      });
-    }
-  }
-};
-function resolvePitch(currentChord, type, firstBoom, newBass) {
-  var ret = [];
-  if (!currentChord) return ret;
-  if (type.indexOf('boom') >= 0) ret.push(firstBoom ? currentChord.boom : currentChord.boom2);else if (newBass) ret.push(currentChord.boom);
-  var numChordNotes = currentChord.chick.length;
-  if (type.indexOf('chick') >= 0) {
-    for (var i = 0; i < numChordNotes; i++) {
-      ret.push(currentChord.chick[i]);
-    }
-  }
-  switch (type) {
-    case 'DO':
-      ret.push(currentChord.chick[0]);
-      break;
-    case 'MI':
-      ret.push(currentChord.chick[1]);
-      break;
-    case 'SOL':
-      ret.push(extractNote(currentChord, 2));
-      break;
-    case 'TI':
-      ret.push(extractNote(currentChord, 3));
-      break;
-    case 'TOP':
-      ret.push(extractNote(currentChord, 4));
-      break;
-    case 'do':
-      ret.push(currentChord.chick[0] + 12);
-      break;
-    case 'mi':
-      ret.push(currentChord.chick[1] + 12);
-      break;
-    case 'sol':
-      ret.push(extractNote(currentChord, 2) + 12);
-      break;
-    case 'ti':
-      ret.push(extractNote(currentChord, 3) + 12);
-      break;
-    case 'top':
-      ret.push(extractNote(currentChord, 4) + 12);
-      break;
-  }
-  return ret;
-}
-function extractNote(chord, index) {
-  // This creates an arpeggio note no matter how many notes are in the chord - if it runs out of notes it continues in the next octave
-  var octave = Math.floor(index / chord.chick.length);
-  var note = chord.chick[index % chord.chick.length];
-  //console.log(chord.chick, {index, octave, note, index % chord.chick.length)
-  return note + octave * 12;
-}
-function parseGChord(gchord) {
-  // TODO-PER: The spec is more complicated than this but for now this will not try to do anything with error cases like the wrong number of beats.
-  var pattern = [];
-  for (var i = 0; i < gchord.length; i++) {
-    var ch = gchord[i];
-    switch (ch) {
-      case 'z':
-        pattern.push('');
-        break;
-      case '2':
-        pattern.push('');
-        break;
-      // TODO-PER: This should extend the last note, but that's a small effect
-      case 'c':
-        pattern.push('chick');
-        break;
-      case 'b':
-        pattern.push('boom&chick');
-        break;
-      case 'f':
-        pattern.push('boom');
-        break;
-      case 'G':
-        pattern.push('DO');
-        break;
-      case 'H':
-        pattern.push('MI');
-        break;
-      case 'I':
-        pattern.push('SOL');
-        break;
-      case 'J':
-        pattern.push('TI');
-        break;
-      case 'K':
-        pattern.push('TOP');
-        break;
-      case 'g':
-        pattern.push('do');
-        break;
-      case 'h':
-        pattern.push('mi');
-        break;
-      case 'i':
-        pattern.push('sol');
-        break;
-      case 'j':
-        pattern.push('ti');
-        break;
-      case 'k':
-        pattern.push('top');
-        break;
-    }
-  }
-  return pattern;
-}
-
-// This returns an array that has a chord for each 1/8th note position in the current measure
-function expandCurrentChords(currentChords, num8thNotes, beatLength) {
-  beatLength = beatLength * 8; // this is expressed as a fraction, so that 0.25 is a quarter notes. We want it to be the number of 8th notes
-  var chords = [];
-  if (currentChords.length === 0) return chords;
-  var currentChord = currentChords[0].chord;
-  for (var i = 1; i < currentChords.length; i++) {
-    var current = currentChords[i];
-    while (chords.length < current.beat) {
-      chords.push(currentChord);
-    }
-    currentChord = current.chord;
-  }
-  while (chords.length < num8thNotes) {
-    chords.push(currentChord);
-  }
-  return chords;
-}
-function calcBeat(measureStart, currTime) {
-  var distanceFromStart = currTime - measureStart;
-  return distanceFromStart * 8;
-}
-ChordTrack.prototype.breakSynonyms = ['break', '(break)', 'no chord', 'n.c.', 'tacet'];
-ChordTrack.prototype.basses = {
-  'A': 33,
-  'B': 35,
-  'C': 36,
-  'D': 38,
-  'E': 40,
-  'F': 41,
-  'G': 43
-};
-var chordIntervals = {
-  // unusual chords
-  "-addb2": [0, 1, 3, 7],
-  "maddb2": [0, 1, 3, 7],
-  "addb2": [0, 1, 4, 7],
-  "susb2": [0, 1, 7],
-  "-add2": [0, 2, 3, 7],
-  "madd2": [0, 2, 3, 7],
-  "add2": [0, 2, 4, 7],
-  "sus2": [0, 2, 7],
-  "-7sus2": [0, 2, 7, 10],
-  "7sus2": [0, 2, 7, 10],
-  "m7sus2": [0, 2, 7, 10],
-  "min7sus2": [0, 2, 7, 10],
-  "7sus2/9": [0, 2, 7, 10, 14],
-  "add#2": [0, 3, 4, 7],
-  "-add4": [0, 3, 5, 7],
-  "madd4": [0, 3, 5, 7],
-  // diminished chords
-  "dim": [0, 3, 6],
-  "m(b5)": [0, 3, 6],
-  "°": [0, 3, 6],
-  "˚": [0, 3, 6],
-  "-add#4": [0, 3, 6, 7],
-  "madd#4": [0, 3, 6, 7],
-  "dim7": [0, 3, 6, 9],
-  "°7": [0, 3, 6, 9],
-  "˚7": [0, 3, 6, 9],
-  "-7(b5)": [0, 3, 6, 10],
-  "-7b5": [0, 3, 6, 10],
-  "m7(b5)": [0, 3, 6, 10],
-  "m7b5": [0, 3, 6, 10],
-  "ø": [0, 3, 6, 10],
-  "ø7": [0, 3, 6, 10],
-  // minor chords
-  "-": [0, 3, 7],
-  "m": [0, 3, 7],
-  "-(b6)": [0, 3, 7, 8],
-  "-b6": [0, 3, 7, 8],
-  "m(b6)": [0, 3, 7, 8],
-  "mb6": [0, 3, 7, 8],
-  "-6": [0, 3, 7, 9],
-  "m6": [0, 3, 7, 9],
-  "-6(9)": [0, 3, 7, 9, 14],
-  "-6/9": [0, 3, 7, 9, 14],
-  "-69": [0, 3, 7, 9, 14],
-  "m6(9)": [0, 3, 7, 9, 14],
-  "m6/9": [0, 3, 7, 9, 14],
-  "m69": [0, 3, 7, 9, 14],
-  "-7": [0, 3, 7, 10],
-  "m7": [0, 3, 7, 10],
-  "-7(b9)": [0, 3, 7, 10, 13],
-  "-7b9": [0, 3, 7, 10, 13],
-  "-7(9)": [0, 3, 7, 10, 14],
-  "-7/9": [0, 3, 7, 10, 14],
-  "-9": [0, 3, 7, 10, 14],
-  "m7(9)": [0, 3, 7, 10, 14],
-  "m7/9": [0, 3, 7, 10, 14],
-  "m9": [0, 3, 7, 10, 14],
-  "-7(9,11)": [0, 3, 7, 10, 14, 17],
-  "-7/9/11": [0, 3, 7, 10, 14, 17],
-  "m7(9,11)": [0, 3, 7, 10, 14, 17],
-  "m7/9/11": [0, 3, 7, 10, 14, 17],
-  "-13": [0, 3, 7, 10, 14, 17, 21],
-  "-7(9,11,13)": [0, 3, 7, 10, 14, 17, 21],
-  "-7/9/11/13": [0, 3, 7, 10, 14, 17, 21],
-  "m13": [0, 3, 7, 10, 14, 17, 21],
-  "m7(9,11,13)": [0, 3, 7, 10, 14, 17, 21],
-  "m7/9/11/13": [0, 3, 7, 10, 14, 17, 21],
-  "-7(9,13)": [0, 3, 7, 10, 14, 21],
-  "-7/9/13": [0, 3, 7, 10, 14, 21],
-  "m7(9,13)": [0, 3, 7, 10, 14, 21],
-  "m7/9/13": [0, 3, 7, 10, 14, 21],
-  "-7(11)": [0, 3, 7, 10, 17],
-  "-7/11": [0, 3, 7, 10, 17],
-  "m7(11)": [0, 3, 7, 10, 17],
-  "m7/11": [0, 3, 7, 10, 17],
-  "-7(11,13)": [0, 3, 7, 10, 17, 21],
-  "-7/11/13": [0, 3, 7, 10, 17, 21],
-  "m7(11,13)": [0, 3, 7, 10, 17, 21],
-  "m7/11/13": [0, 3, 7, 10, 17, 21],
-  "-(maj7)": [0, 3, 7, 11],
-  "-7M": [0, 3, 7, 11],
-  "-maj7": [0, 3, 7, 11],
-  "-∆7": [0, 3, 7, 11],
-  "m(maj7)": [0, 3, 7, 11],
-  "mM7": [0, 3, 7, 11],
-  "min(maj7)": [0, 3, 7, 11],
-  "-9+7": [0, 3, 7, 11, 13],
-  "-(maj9)": [0, 3, 7, 11, 14],
-  "-7M(9)": [0, 3, 7, 11, 14],
-  "-maj9": [0, 3, 7, 11, 14],
-  "-∆9": [0, 3, 7, 11, 14],
-  "m(maj9)": [0, 3, 7, 11, 14],
-  "mM9": [0, 3, 7, 11, 14],
-  "min(maj9)": [0, 3, 7, 11, 14],
-  "-11": [0, 3, 7, 11, 14, 17],
-  "m11": [0, 3, 7, 11, 14, 17],
-  "-addb9": [0, 3, 7, 13],
-  "maddb9": [0, 3, 7, 13],
-  "-add9": [0, 3, 7, 14],
-  "madd9": [0, 3, 7, 14],
-  "-add11": [0, 3, 7, 17],
-  "madd11": [0, 3, 7, 17],
-  "-add#11": [0, 3, 7, 18],
-  "madd#11": [0, 3, 7, 18],
-  // altered minor chords
-  "-#5": [0, 3, 8],
-  "-(#5)": [0, 3, 8],
-  "m#5": [0, 3, 8],
-  "m(#5)": [0, 3, 8],
-  "-7#5": [0, 3, 8, 10],
-  "-7(#5)": [0, 3, 8, 10],
-  "dim7(b13)": [0, 3, 9, 20],
-  "°7(b13)": [0, 3, 9, 20],
-  "˚7(b13)": [0, 3, 9, 20],
-  // altered major chords
-  "add4": [0, 4, 5, 7],
-  "maj(b5)": [0, 4, 6],
-  "majb5": [0, 4, 6],
-  "add#4": [0, 4, 6, 7],
-  "7(b5)": [0, 4, 6, 10],
-  "7b5": [0, 4, 6, 10],
-  "7(b5,b9)": [0, 4, 6, 10, 13],
-  "7(b9,b5)": [0, 4, 6, 10, 13],
-  "7b5(b9)": [0, 4, 6, 10, 13],
-  "7b9,b5": [0, 4, 6, 10, 13],
-  "7b9b5": [0, 4, 6, 10, 13],
-  "7(b5,b9,b13)": [0, 4, 6, 10, 13, 20],
-  "7/b5/b9/b13": [0, 4, 6, 10, 13, 20],
-  "7b5/b9/b13": [0, 4, 6, 10, 13, 20],
-  "7(b5,b9,13)": [0, 4, 6, 10, 13, 21],
-  "7/b5/b9/13": [0, 4, 6, 10, 13, 21],
-  "7b5/b9/13": [0, 4, 6, 10, 13, 21],
-  "7(9,b5)": [0, 4, 6, 10, 14],
-  "7(b5,9)": [0, 4, 6, 10, 14],
-  "7b5(9)": [0, 4, 6, 10, 14],
-  "9b5": [0, 4, 6, 10, 14],
-  "13(b5)": [0, 4, 6, 10, 14, 21],
-  "13b5": [0, 4, 6, 10, 14, 21],
-  "7(b5,9,13)": [0, 4, 6, 10, 14, 21],
-  "7/b5/9/13": [0, 4, 6, 10, 14, 21],
-  "7b5/9/13": [0, 4, 6, 10, 14, 21],
-  "7#9b5": [0, 4, 6, 10, 15],
-  "7(#9,b5)": [0, 4, 6, 10, 15],
-  "7(b5,#9)": [0, 4, 6, 10, 15],
-  "7b5(#9)": [0, 4, 6, 10, 15],
-  "7(b5,#9,b13)": [0, 4, 6, 10, 15, 20],
-  "7/b5/#9/b13": [0, 4, 6, 10, 15, 20],
-  "7b5/#9/b13": [0, 4, 6, 10, 15, 20],
-  "7(b5,#9,13)": [0, 4, 6, 10, 15, 21],
-  "7/b5/#9/13": [0, 4, 6, 10, 15, 21],
-  "7b5/#9/13": [0, 4, 6, 10, 15, 21],
-  "7(b5,b13)": [0, 4, 6, 10, 20],
-  "7/b5/b13": [0, 4, 6, 10, 20],
-  "7b5/b13": [0, 4, 6, 10, 20],
-  "7(b5,13)": [0, 4, 6, 10, 21],
-  "7/b5/13": [0, 4, 6, 10, 21],
-  "7b5(13)": [0, 4, 6, 10, 21],
-  "7b5/13": [0, 4, 6, 10, 21],
-  "7M(b5)": [0, 4, 6, 11],
-  "maj7(b5)": [0, 4, 6, 11],
-  "maj7b5": [0, 4, 6, 11],
-  "7M(b5,9)": [0, 4, 6, 11, 14],
-  "maj7(b5,9)": [0, 4, 6, 11, 14],
-  "maj7b5/9": [0, 4, 6, 11, 14],
-  "7M(b5,9,13)": [0, 4, 6, 11, 14, 21],
-  "maj7(b5,9,13)": [0, 4, 6, 11, 14, 21],
-  "maj7b5/9/13": [0, 4, 6, 11, 14, 21],
-  "7M(b5,13)": [0, 4, 6, 11, 21],
-  "maj7(b5,13)": [0, 4, 6, 11, 21],
-  "maj7b5/13": [0, 4, 6, 11, 21],
-  // major chords
-  "M": [0, 4, 7],
-  "Δ": [0, 4, 7],
-  "∆": [0, 4, 7],
-  "6": [0, 4, 7, 9],
-  "6(9)": [0, 4, 7, 9, 14],
-  "6/9": [0, 4, 7, 9, 14],
-  "69": [0, 4, 7, 9, 14],
-  "6add9": [0, 4, 7, 9, 14],
-  "6(9,11)": [0, 4, 7, 9, 14, 17],
-  "6/9/11": [0, 4, 7, 9, 14, 17],
-  "6911": [0, 4, 7, 9, 14, 17],
-  "6(9,#11)": [0, 4, 7, 9, 14, 18],
-  "6/9/#11": [0, 4, 7, 9, 14, 18],
-  "69#11": [0, 4, 7, 9, 14, 18],
-  "6(11)": [0, 4, 7, 9, 17],
-  "6/11": [0, 4, 7, 9, 17],
-  "611": [0, 4, 7, 9, 17],
-  "6#11": [0, 4, 7, 9, 18],
-  "6(#11)": [0, 4, 7, 9, 18],
-  "6/#11": [0, 4, 7, 9, 18],
-  "7": [0, 4, 7, 10],
-  "7(b9)": [0, 4, 7, 10, 13],
-  "7b9": [0, 4, 7, 10, 13],
-  "7(9)": [0, 4, 7, 10, 14],
-  "7/9": [0, 4, 7, 10, 14],
-  "9": [0, 4, 7, 10, 14],
-  "7(9,11)": [0, 4, 7, 10, 14, 17],
-  "7/9/11": [0, 4, 7, 10, 14, 17],
-  "7(9,11,13)": [0, 4, 7, 10, 14, 17, 21],
-  "7/9/11/13": [0, 4, 7, 10, 14, 17, 21],
-  "7#11": [0, 4, 7, 10, 14, 18],
-  "7(#11)": [0, 4, 7, 10, 14, 18],
-  "9#11": [0, 4, 7, 10, 14, 18],
-  "9(#11)": [0, 4, 7, 10, 14, 18],
-  "(13)": [0, 4, 7, 10, 14, 21],
-  "13": [0, 4, 7, 10, 14, 21],
-  "7(9,13)": [0, 4, 7, 10, 14, 21],
-  "7/9/13": [0, 4, 7, 10, 14, 21],
-  "9/13": [0, 4, 7, 10, 14, 21],
-  "7#9": [0, 4, 7, 10, 15],
-  "7(#9)": [0, 4, 7, 10, 15],
-  "7(#9,b13)": [0, 4, 7, 10, 15, 20],
-  "7(11)": [0, 4, 7, 10, 17],
-  "7/11": [0, 4, 7, 10, 17],
-  "7(11,13)": [0, 4, 7, 10, 17, 21],
-  "7/11/13": [0, 4, 7, 10, 17, 21],
-  "13#11": [0, 4, 7, 10, 18, 21],
-  "13(#11)": [0, 4, 7, 10, 18, 21],
-  "7(b13)": [0, 4, 7, 10, 20],
-  "7b13": [0, 4, 7, 10, 20],
-  "7(13)": [0, 4, 7, 10, 21],
-  "7/13": [0, 4, 7, 10, 21],
-  "7M": [0, 4, 7, 11],
-  "maj7": [0, 4, 7, 11],
-  "Δ7": [0, 4, 7, 11],
-  "∆7": [0, 4, 7, 11],
-  "7M(9)": [0, 4, 7, 11, 14],
-  "7M/9": [0, 4, 7, 11, 14],
-  "maj7(9)": [0, 4, 7, 11, 14],
-  "maj7/9": [0, 4, 7, 11, 14],
-  "maj9": [0, 4, 7, 11, 14],
-  "Δ9": [0, 4, 7, 11, 14],
-  "∆9": [0, 4, 7, 11, 14],
-  "7M(9,11)": [0, 4, 7, 11, 14, 17],
-  "7M/9/11": [0, 4, 7, 11, 14, 17],
-  "maj11": [0, 4, 7, 11, 14, 17],
-  "maj7(9,11)": [0, 4, 7, 11, 14, 17],
-  "maj7/9/11": [0, 4, 7, 11, 14, 17],
-  "Δ11": [0, 4, 7, 11, 14, 17],
-  "∆11": [0, 4, 7, 11, 14, 17],
-  "7M(9,11,13)": [0, 4, 7, 11, 14, 17, 21],
-  "7M/9/11/13": [0, 4, 7, 11, 14, 17, 21],
-  "maj13": [0, 4, 7, 11, 14, 17, 21],
-  "maj7(9,11,13)": [0, 4, 7, 11, 14, 17, 21],
-  "maj7/9/11/13": [0, 4, 7, 11, 14, 17, 21],
-  "Δ11(13)": [0, 4, 7, 11, 14, 17, 21],
-  "Δ13": [0, 4, 7, 11, 14, 17, 21],
-  "∆11(13)": [0, 4, 7, 11, 14, 17, 21],
-  "7M(9,#11)": [0, 4, 7, 11, 14, 18],
-  "7M/9/#11": [0, 4, 7, 11, 14, 18],
-  "maj7(9,#11)": [0, 4, 7, 11, 14, 18],
-  "maj7/9/#11": [0, 4, 7, 11, 14, 18],
-  "maj9#11": [0, 4, 7, 11, 14, 18],
-  "maj9(#11)": [0, 4, 7, 11, 14, 18],
-  "maj9/#11": [0, 4, 7, 11, 14, 18],
-  "Δ9(#11)": [0, 4, 7, 11, 14, 18],
-  "7M(9,#11,13)": [0, 4, 7, 11, 14, 18, 21],
-  "7M/9/#11/13": [0, 4, 7, 11, 14, 18, 21],
-  "maj13#11": [0, 4, 7, 11, 14, 18, 21],
-  "maj13(#11)": [0, 4, 7, 11, 14, 18, 21],
-  "maj13/#11": [0, 4, 7, 11, 14, 18, 21],
-  "Δ13(#11)": [0, 4, 7, 11, 14, 18, 21],
-  "∆13(#11)": [0, 4, 7, 11, 14, 18, 21],
-  "7M(9,13)": [0, 4, 7, 11, 14, 21],
-  "7M/9/13": [0, 4, 7, 11, 14, 21],
-  "maj7(9,13)": [0, 4, 7, 11, 14, 21],
-  "maj7/9/13": [0, 4, 7, 11, 14, 21],
-  "maj9(13)": [0, 4, 7, 11, 14, 21],
-  "Δ9(13)": [0, 4, 7, 11, 14, 21],
-  "∆9(13)": [0, 4, 7, 11, 14, 21],
-  "7M(11)": [0, 4, 7, 11, 17],
-  "7M/11": [0, 4, 7, 11, 17],
-  "maj7(11)": [0, 4, 7, 11, 17],
-  "maj7/11": [0, 4, 7, 11, 17],
-  "Δ7(11)": [0, 4, 7, 11, 17],
-  "∆7(11)": [0, 4, 7, 11, 17],
-  "7M(#11)": [0, 4, 7, 11, 18],
-  "7M/#11": [0, 4, 7, 11, 18],
-  "maj7(#11)": [0, 4, 7, 11, 18],
-  "maj7/#11": [0, 4, 7, 11, 18],
-  "Δ7(#11)": [0, 4, 7, 11, 18],
-  "∆7(#11)": [0, 4, 7, 11, 18],
-  "7M(13)": [0, 4, 7, 11, 21],
-  "7M/13": [0, 4, 7, 11, 21],
-  "maj7(13)": [0, 4, 7, 11, 21],
-  "maj7/13": [0, 4, 7, 11, 21],
-  "Δ7(13)": [0, 4, 7, 11, 21],
-  "∆7(13)": [0, 4, 7, 11, 21],
-  "addb9": [0, 4, 7, 13],
-  "add9": [0, 4, 7, 14],
-  "add#9": [0, 4, 7, 15],
-  "add11": [0, 4, 7, 17],
-  "add#11": [0, 4, 7, 18],
-  // augmented chords
-  "+": [0, 4, 8],
-  "aug": [0, 4, 8],
-  "+7": [0, 4, 8, 10],
-  "7#5": [0, 4, 8, 10],
-  "7(#5)": [0, 4, 8, 10],
-  "7+5": [0, 4, 8, 10],
-  "aug7": [0, 4, 8, 10],
-  "7(b9,#5)": [0, 4, 8, 10, 13],
-  "7b9#5": [0, 4, 8, 10, 13],
-  "9#5": [0, 4, 8, 10, 14],
-  "9(#5)": [0, 4, 8, 10, 14],
-  "9+5": [0, 4, 8, 10, 14],
-  "13#5": [0, 4, 8, 10, 14, 21],
-  "13(#5)": [0, 4, 8, 10, 14, 21],
-  "7M(#5)": [0, 4, 8, 11],
-  "maj7#5": [0, 4, 8, 11],
-  "maj7(#5)": [0, 4, 8, 11],
-  "7M(#5,9)": [0, 4, 8, 11, 14],
-  "maj7#5/9": [0, 4, 8, 11, 14],
-  "maj7(#5,9)": [0, 4, 8, 11, 14],
-  "maj7#5#11": [0, 4, 8, 11, 18],
-  "maj7(#5,#11)": [0, 4, 8, 11, 18],
-  // sus4 chords
-  "sus": [0, 5, 7],
-  "sus4": [0, 5, 7],
-  "-7sus4": [0, 5, 7, 10],
-  "7sus": [0, 5, 7, 10],
-  "7sus4": [0, 5, 7, 10],
-  "m7sus4": [0, 5, 7, 10],
-  "min7sus4": [0, 5, 7, 10],
-  "7sus(b9)": [0, 5, 7, 10, 13],
-  "7sus4(b9)": [0, 5, 7, 10, 13],
-  "-9sus4": [0, 5, 7, 10, 14],
-  "7sus4(9)": [0, 5, 7, 10, 14],
-  "7sus4/9": [0, 5, 7, 10, 14],
-  "9sus": [0, 5, 7, 10, 14],
-  "9sus4": [0, 5, 7, 10, 14],
-  "m9sus4": [0, 5, 7, 10, 14],
-  "min9sus4": [0, 5, 7, 10, 14],
-  "11sus4": [0, 5, 7, 10, 14, 17],
-  "13sus4": [0, 5, 7, 10, 14, 21],
-  "7sus(#9)": [0, 5, 7, 10, 15],
-  "7sus4(#9)": [0, 5, 7, 10, 15],
-  "7sus4(11)": [0, 5, 7, 10, 17],
-  "7sus4(13)": [0, 5, 7, 10, 21],
-  "7Msus": [0, 5, 7, 11],
-  "7Msus4": [0, 5, 7, 11],
-  "maj7sus": [0, 5, 7, 11],
-  "maj7sus4": [0, 5, 7, 11],
-  // power chords and unusual chords
-  "#4": [0, 6],
-  "b5": [0, 6],
-  "sus#4": [0, 6, 7],
-  "7Msus#4": [0, 6, 11],
-  "maj7sus#4": [0, 6, 11],
-  "5": [0, 7],
-  "11": [0, 7, 10, 14, 17],
-  "5(8)": [0, 7, 12],
-  "5add8": [0, 7, 12],
-  "5(9)": [0, 7, 14],
-  "5add9": [0, 7, 14],
-  "#5": [0, 8],
-  "b6": [0, 8]
-};
-ChordTrack.prototype.rhythmPatterns = {
-  "2/2": ['boom', '', '', '', 'chick', '', '', ''],
-  "3/2": ['boom', '', '', '', 'chick', '', '', '', 'chick', '', '', ''],
-  "4/2": ['boom', '', '', '', 'chick', '', '', '', 'boom', '', '', '', 'chick', '', '', ''],
-  "2/4": ['boom', '', 'chick', ''],
-  "3/4": ['boom', '', 'chick', '', 'chick', ''],
-  "4/4": ['boom', '', 'chick', '', 'boom', '', 'chick', ''],
-  "5/4": ['boom', '', 'chick', '', 'chick', '', 'boom', '', 'chick', ''],
-  "6/4": ['boom', '', 'chick', '', 'boom', '', 'chick', '', 'boom', '', 'chick', ''],
-  "3/8": ['boom', '', 'chick'],
-  "5/8": ['boom', 'chick', 'chick', 'boom', 'chick'],
-  "6/8": ['boom', '', 'chick', 'boom', '', 'chick'],
-  "7/8": ['boom', 'chick', 'chick', 'boom', 'chick', 'boom', 'chick'],
-  "9/8": ['boom', '', 'chick', 'boom', '', 'chick', 'boom', '', 'chick'],
-  "10/8": ['boom', 'chick', 'chick', 'boom', 'chick', 'chick', 'boom', 'chick', 'boom', 'chick'],
-  "11/8": ['boom', 'chick', 'chick', 'boom', 'chick', 'chick', 'boom', 'chick', 'boom', 'chick', 'chick'],
-  "12/8": ['boom', '', 'chick', 'boom', '', 'chick', 'boom', '', 'chick', 'boom', '', 'chick']
-};
-
-// TODO-PER: these are repeated in flattener. Can it be shared?
-
-function timeToRealTime(time) {
-  return time / 1000000;
-}
-function durationRounded(duration, tempoChangeFactor) {
-  return Math.round(duration * tempoChangeFactor * 1000000) / 1000000;
-}
-module.exports = ChordTrack;
 
 /***/ }),
 
@@ -16515,256 +13484,6 @@ function registerAudioContext(ac) {
   return window.abcjsAudioContext.state !== "suspended";
 }
 module.exports = registerAudioContext;
-
-/***/ }),
-
-/***/ "./src/synth/repeats.js":
-/*!******************************!*\
-  !*** ./src/synth/repeats.js ***!
-  \******************************/
-/***/ (function(module, __unused_webpack_exports, __webpack_require__) {
-
-var parseCommon = __webpack_require__(/*! ../parse/abc_common */ "./src/parse/abc_common.js");
-function Repeats(voice) {
-  this.sections = [{
-    type: 'startRepeat',
-    index: -1
-  }];
-  this.addBar = function (elem) {
-    // Record the "interesting" parts for analysis at the end.
-    var thisIndex = voice.length - 1;
-    var isStartRepeat = elem.type === "bar_left_repeat" || elem.type === "bar_dbl_repeat";
-    var isEndRepeat = elem.type === "bar_right_repeat" || elem.type === "bar_dbl_repeat";
-    var startEnding = elem.startEnding ? startEndingNumbers(elem.startEnding) : undefined;
-    if (isEndRepeat) {
-      // If there are two endRepeats in a row, that is a notation error, but we'll recover by pretending there was a startRepeat right before it.
-      if (this.sections.length > 0 && this.sections[this.sections.length - 1].type === 'endRepeat') this.sections.push({
-        type: "startRepeat",
-        index: this.sections[this.sections.length - 1].index
-      });
-      this.sections.push({
-        type: "endRepeat",
-        index: thisIndex
-      });
-    }
-    if (startEnding) this.sections.push({
-      type: "startEnding",
-      index: thisIndex,
-      endings: startEnding
-    });
-    if (isStartRepeat) this.sections.push({
-      type: "startRepeat",
-      index: thisIndex
-    });
-  };
-  this.resolveRepeats = function () {
-    // this.sections contain all the interesting bars - start and end repeats.
-    var e;
-
-    // There may be one last set of events after the last interesting bar, so capture that now.
-    var lastSection = this.sections[this.sections.length - 1];
-    var lastElement = voice.length - 1;
-    if (lastSection.type === 'startRepeat') lastSection.end = lastElement;else if (lastSection.index + 1 < lastElement) this.sections.push({
-      type: "startRepeat",
-      index: lastSection.index + 1
-    });
-
-    // console.log(voice.map((el,index) => {
-    // 	return JSON.stringify({i: index, t: el.el_type, p: el.pitches ? el.pitches[0].name: undefined})
-    // }).join("\n"))
-
-    // console.log(this.sections.map(s => JSON.stringify(s)).join("\n"))
-    if (this.sections.length < 2) return voice; // If there are no repeats then don't bother copying anything
-
-    // Go through all the markers and turn that into an array of sets of sections in order.
-    // The output is repeatInstructions. If "endings" is not present, then the common section should just
-    // be copied once. If "endings" is present but is empty, that means it is a plain repeat without
-    // endings so the common section is copied twice. If "endings" contains items, then copy the
-    // common section followed by each ending in turn. If the last item in "endings" is -1, then
-    // the common section should be copied one more time but there isn't a corresponding ending for it.
-    var repeatInstructions = []; // { common: { start: number, end: number }, endings: Array<{start:number, end:number> }
-    var currentRepeat = null;
-    for (var i = 0; i < this.sections.length; i++) {
-      var section = this.sections[i];
-      //var end = i < this.sections.length-1 ? this.sections[i+1].index : lastElement
-      switch (section.type) {
-        case "startRepeat":
-          if (currentRepeat) {
-            if (!currentRepeat.common.end) currentRepeat.common.end = section.index;
-            if (currentRepeat.endings) {
-              for (e = 0; e < currentRepeat.endings.length; e++) {
-                if (currentRepeat.endings[e] && !currentRepeat.endings[e].end && currentRepeat.endings[e].start !== section.index) currentRepeat.endings[e].end = section.index;
-              }
-            }
-            // If the last event was an end repeat, then there is one more repeat of just the common area. (Only when there are ending markers - otherwise it is already taken care of.)
-            if (this.sections[i - 1].type === 'endRepeat' && currentRepeat.endings && currentRepeat.endings.length) currentRepeat.endings[currentRepeat.endings.length] = {
-              start: -1,
-              end: -1
-            };
-            repeatInstructions.push(currentRepeat);
-          }
-
-          // if there is a gap between the last event and this start, then
-          // insert those items.
-          if (currentRepeat) {
-            var lastUsed = currentRepeat.common.end;
-            if (currentRepeat.endings) {
-              for (e = 0; e < currentRepeat.endings.length; e++) {
-                if (currentRepeat.endings[e]) lastUsed = Math.max(lastUsed, currentRepeat.endings[e].end);
-              }
-            }
-            if (lastUsed < section.index - 1) {
-              //console.log("gap", voice.slice(lastUsed+1, section.index))
-              repeatInstructions.push({
-                common: {
-                  start: lastUsed + 1,
-                  end: section.index
-                }
-              });
-            }
-          }
-          currentRepeat = {
-            common: {
-              start: section.index
-            }
-          };
-          break;
-        case "startEnding":
-          {
-            if (currentRepeat) {
-              if (!currentRepeat.common.end) currentRepeat.common.end = section.index;
-              if (!currentRepeat.endings) currentRepeat.endings = [];
-              for (e = 0; e < section.endings.length; e++) {
-                currentRepeat.endings[section.endings[e]] = {
-                  start: section.index + 1
-                };
-              }
-            }
-            break;
-          }
-        case "endRepeat":
-          if (currentRepeat) {
-            if (!currentRepeat.endings) currentRepeat.endings = [];
-            if (currentRepeat.endings.length > 0) {
-              for (e = 0; e < currentRepeat.endings.length; e++) {
-                if (currentRepeat.endings[e] && !currentRepeat.endings[e].end) currentRepeat.endings[e].end = section.index;
-              }
-            }
-            if (!currentRepeat.common.end)
-              // This is a repeat that doesn't have first and second endings
-              currentRepeat.common.end = section.index;
-          }
-          break;
-      }
-    }
-    if (currentRepeat) {
-      if (!currentRepeat.common.end) currentRepeat.common.end = lastElement;
-      if (currentRepeat.endings) {
-        for (e = 0; e < currentRepeat.endings.length; e++) {
-          if (currentRepeat.endings[e] && !currentRepeat.endings[e].end) currentRepeat.endings[e].end = lastElement;
-        }
-      }
-      repeatInstructions.push(currentRepeat);
-    }
-    // for (var x = 0; x < repeatInstructions.length; x++) {
-    // 	console.log(JSON.stringify(repeatInstructions[x]))
-    // }
-
-    var output = [];
-    var lastEnd = -1;
-    for (var r = 0; r < repeatInstructions.length; r++) {
-      var instructions = repeatInstructions[r];
-      if (!instructions.endings) {
-        duplicateSpan(voice, output, instructions.common.start, instructions.common.end);
-      } else if (instructions.endings.length === 0) {
-        // this is when there is no endings specified - it is just a repeat
-        duplicateSpan(voice, output, instructions.common.start, instructions.common.end);
-        duplicateSpan(voice, output, instructions.common.start, instructions.common.end);
-      } else {
-        for (e = 0; e < instructions.endings.length; e++) {
-          var ending = instructions.endings[e];
-          if (ending) {
-            // this is a sparse array so skip the empty ones
-            duplicateSpan(voice, output, instructions.common.start, instructions.common.end);
-            if (ending.start > 0) {
-              duplicateSpan(voice, output, ending.start, ending.end);
-            }
-            lastEnd = Math.max(lastEnd, ending.end);
-          }
-        }
-      }
-    }
-    return output;
-  };
-}
-function duplicateSpan(input, output, start, end) {
-  //console.log("dup", {start, end})
-  if (start < 0) start = 0;
-  // If there is a bar at the end of a line and a bar to start the next line, it would be duplicated.
-  if (output.length > 0 && input[start].el_type === 'bar' && output[output.length - 1].el_type === 'bar') start++;
-  for (var i = start; i <= end; i++) {
-    // If there is a beginning element, it might be duplicated.
-    var index;
-    var skip = false;
-    if (input[i].el_type === 'key' || input[i].el_type === 'meter' || input[i].el_type === 'tempo' || input[i].el_type === 'instrument') {
-      index = output.length - 1;
-      while (index >= 0 && output[index].el_type !== input[i].el_type) {
-        index--;
-      }
-      if (index >= 0) {
-        if (input[i].el_type === 'key' && areKeysEqual(input[i], output[index])) {
-          skip = true;
-        } else if (input[i].el_type === 'meter' && input[i].num === output[index].num && input[i].den === output[index].den) {
-          skip = true;
-        } else if (input[i].el_type === 'instrument' && input[i].program === output[index].program) {
-          skip = true;
-        } else if (input[i].el_type === 'tempo' && input[i].qpm === output[index].qpm) {
-          skip = true;
-        }
-      }
-    }
-    if (!skip) output.push(duplicateItem(input[i]));
-  }
-}
-function duplicateItem(src) {
-  var item = Object.assign({}, src);
-  if (item.pitches) item.pitches = parseCommon.cloneArray(item.pitches);
-  return item;
-}
-function areKeysEqual(el1, el2) {
-  if (!el1.accidentals || !el2.accidentals) return false; // this shouldn't happen, but if so, we don't want to skip the element
-
-  return JSON.stringify(el1.accidentals) === JSON.stringify(el2.accidentals);
-}
-function startEndingNumbers(startEnding) {
-  // The ending can be in four different types: "random-string", "number", "number-number", "number,number"
-  // If we don't get a number out of it then we will just skip the ending - we don't know what to do with it.
-  var nums = [];
-  var ending, endings, i;
-  if (startEnding.indexOf(',') > 0) {
-    endings = startEnding.split(',');
-    for (i = 0; i < endings.length; i++) {
-      ending = parseInt(endings[i], 10);
-      if (ending > 0) {
-        nums.push(ending);
-      }
-    }
-  } else if (startEnding.indexOf('-') > 0) {
-    endings = startEnding.split('-');
-    var se = parseInt(endings[0], 10);
-    var ee = parseInt(endings[1], 10);
-    for (i = se; i <= ee; i++) {
-      nums.push(i);
-    }
-  } else {
-    ending = parseInt(startEnding, 10);
-    if (ending > 0) {
-      nums.push(ending);
-    }
-  }
-  return nums;
-}
-module.exports = Repeats;
 
 /***/ }),
 
@@ -18580,6 +15299,3324 @@ module.exports = tabRenderer;
 
 /***/ }),
 
+/***/ "./src/timing/abc_midi_flattener.js":
+/*!******************************************!*\
+  !*** ./src/timing/abc_midi_flattener.js ***!
+  \******************************************/
+/***/ (function(module, __unused_webpack_exports, __webpack_require__) {
+
+//    abc_midi_flattener.js: Turn a linear series of events into a series of MIDI commands.
+
+// We input a set of voices, but the notes are still complex. This pass changes the logical definitions
+// of the grace notes, decorations, ties, triplets, rests, transpositions, keys, and accidentals into actual note durations.
+// It also extracts guitar chords to a separate voice and resolves their rhythm.
+
+var flatten;
+var ChordTrack = __webpack_require__(/*! ./chord-track */ "./src/timing/chord-track.js");
+var pitchesToPerc = __webpack_require__(/*! ../synth/pitches-to-perc */ "./src/synth/pitches-to-perc.js");
+(function () {
+  "use strict";
+
+  var barAccidentals;
+  var accidentals;
+  var transpose;
+  var bagpipes;
+  var tracks;
+  var startingTempo;
+  var startingMeter;
+  var tempoChangeFactor = 1;
+  var instrument;
+  var currentInstrument;
+  // var channel;
+  var currentTrack;
+  var lastNoteDurationPosition;
+  var currentTrackName;
+  var lastEventTime;
+  var chordTrack;
+  var meter = {
+    num: 4,
+    den: 4
+  };
+  var drumInstrument = 128;
+  var lastBarTime;
+  var doBeatAccents = true;
+  var stressBeat1 = 105;
+  var stressBeatDown = 95;
+  var stressBeatUp = 85;
+  var volumesPerNotePitch = [[stressBeat1, stressBeatDown, stressBeatUp]];
+  var beatFraction = 0.25;
+  var nextVolume;
+  var nextVolumeDelta;
+  var slurCount = 0;
+  var drumTrack;
+  var drumTrackFinished;
+  var drumDefinition = {};
+  var drumBars;
+  var pickupLength = 0;
+  var percmap;
+
+  // The gaps per beat. The first two are in seconds, the third is in fraction of a duration.
+  var normalBreakBetweenNotes = 0; //0.000520833333325*1.5; // for articulation (matches muse score value)
+  var slurredBreakBetweenNotes = -0.001; // make the slurred notes actually overlap
+  var staccatoBreakBetweenNotes = 0.4; // some people say staccato is half duration, some say 3/4 so this splits it
+
+  flatten = function flatten(voices, options, percmap_, midiOptions) {
+    if (!options) options = {};
+    if (!midiOptions) midiOptions = {};
+    barAccidentals = [];
+    accidentals = [0, 0, 0, 0, 0, 0, 0];
+    bagpipes = false;
+    tracks = [];
+    startingTempo = options.qpm;
+    startingMeter = undefined;
+    tempoChangeFactor = 1;
+    instrument = undefined;
+    currentInstrument = undefined;
+    // channel = undefined;
+    currentTrack = undefined;
+    currentTrackName = undefined;
+    lastEventTime = 0;
+    percmap = percmap_;
+    meter = {
+      num: 4,
+      den: 4
+    };
+    doBeatAccents = true;
+    stressBeat1 = 105;
+    stressBeatDown = 95;
+    stressBeatUp = 85;
+    volumesPerNotePitch = [];
+    beatFraction = 0.25;
+    nextVolume = undefined;
+    nextVolumeDelta = undefined;
+    slurCount = 0;
+
+    // For the drum/metronome track.
+    drumTrack = [];
+    drumTrackFinished = false;
+    drumDefinition = {};
+    drumBars = 1;
+    if (voices.length > 0 && voices[0].length > 0) pickupLength = voices[0][0].pickupLength;
+
+    // For resolving chords.
+    if (options.bassprog !== undefined && !midiOptions.bassprog) midiOptions.bassprog = [options.bassprog];
+    if (options.bassvol !== undefined && !midiOptions.bassvol) midiOptions.bassvol = [options.bassvol];
+    if (options.chordprog !== undefined && !midiOptions.chordprog) midiOptions.chordprog = [options.chordprog];
+    if (options.chordvol !== undefined && !midiOptions.chordvol) midiOptions.chordvol = [options.chordvol];
+    if (options.gchord !== undefined && !midiOptions.gchord) midiOptions.gchord = [options.gchord];
+    chordTrack = new ChordTrack(voices.length, options.chordsOff, midiOptions, meter);
+
+    // First adjust the input to resolve ties, set the starting time for each note, etc. That will make the rest of the logic easier
+    preProcess(voices, options);
+    for (var i = 0; i < voices.length; i++) {
+      transpose = 0;
+      chordTrack.setTranspose(transpose);
+      lastNoteDurationPosition = -1;
+      var voice = voices[i];
+      currentTrack = [{
+        cmd: 'program',
+        channel: i,
+        instrument: instrument
+      }];
+      currentTrackName = undefined;
+      lastBarTime = 0;
+      chordTrack.setLastBarTime(0);
+      var voiceOff = false;
+      if (options.voicesOff === true) voiceOff = true;else if (options.voicesOff && options.voicesOff.length && options.voicesOff.indexOf(i) >= 0) voiceOff = true;
+      for (var j = 0; j < voice.length; j++) {
+        var element = voice[j];
+        switch (element.el_type) {
+          case "name":
+            currentTrackName = {
+              cmd: 'text',
+              type: "name",
+              text: element.trackName
+            };
+            break;
+          case "note":
+            writeNote(element, voiceOff);
+            break;
+          case "key":
+            accidentals = setKeySignature(element);
+            break;
+          case "meter":
+            if (!startingMeter) startingMeter = element;
+            meter = element;
+            chordTrack.setMeter(meter);
+            beatFraction = getBeatFraction(meter);
+            alignDrumToMeter();
+            break;
+          case "tempo":
+            if (!startingTempo) startingTempo = element.qpm;else tempoChangeFactor = element.qpm ? startingTempo / element.qpm : 1;
+            chordTrack.setTempoChangeFactor(tempoChangeFactor);
+            break;
+          case "transpose":
+            transpose = element.transpose;
+            chordTrack.setTranspose(transpose);
+            break;
+          case "bar":
+            chordTrack.barEnd(element);
+            barAccidentals = [];
+            if (i === 0)
+              // Only write the drum part on the first voice so that it is not duplicated.
+              writeDrum(voices.length + 1);
+            chordTrack.setRhythmHead(false); // decide whether there are rhythm heads each measure.
+            lastBarTime = timeToRealTime(element.time);
+            chordTrack.setLastBarTime(lastBarTime);
+            break;
+          case "bagpipes":
+            bagpipes = true;
+            break;
+          case "instrument":
+            if (instrument === undefined) instrument = element.program;
+            currentInstrument = element.program;
+            if (currentTrack.length > 0 && currentTrack[currentTrack.length - 1].cmd === 'program') currentTrack[currentTrack.length - 1].instrument = element.program;else {
+              var ii;
+              for (ii = currentTrack.length - 1; ii >= 0 && currentTrack[ii].cmd !== 'program'; ii--) {
+                ;
+              }
+              if (ii < 0 || currentTrack[ii].instrument !== element.program) currentTrack.push({
+                cmd: 'program',
+                channel: 0,
+                instrument: element.program
+              });
+            }
+            break;
+          case "channel":
+            setChannel(element.channel);
+            break;
+          case "drum":
+            drumDefinition = normalizeDrumDefinition(element.params);
+            alignDrumToMeter();
+            break;
+          case "gchordOn":
+            chordTrack.gChordOn(element);
+            break;
+          case "beat":
+            stressBeat1 = element.beats[0];
+            stressBeatDown = element.beats[1];
+            stressBeatUp = element.beats[2];
+            if (!element.volumesPerNotePitch) volumesPerNotePitch = [];else volumesPerNotePitch = element.volumesPerNotePitch;
+            // TODO-PER: also use the last parameter - which changes which beats are strong.
+            break;
+          case "vol":
+            nextVolume = element.volume;
+            break;
+          case "volinc":
+            nextVolumeDelta = element.volume;
+            break;
+          case "beataccents":
+            doBeatAccents = element.value;
+            break;
+          case "gchord":
+          case "bassprog":
+          case "chordprog":
+          case "bassvol":
+          case "chordvol":
+          case "gchordbars":
+            chordTrack.paramChange(element);
+            break;
+          default:
+            // This should never happen
+            console.log("MIDI creation. Unknown el_type: " + element.el_type + "\n");
+            break;
+        }
+      }
+      if (currentTrack[0].instrument === undefined) currentTrack[0].instrument = instrument ? instrument : 0;
+      if (currentTrackName) currentTrack.unshift(currentTrackName);
+      tracks.push(currentTrack);
+      chordTrack.finish();
+      if (drumTrack.length > 0)
+        // Don't do drums on more than one track, so turn off drum after we create it.
+        drumTrackFinished = true;
+    }
+    // See if any notes are octaves played at the same time. If so, raise the pitch of the higher one.
+    if (options.detuneOctave) findOctaves(tracks, parseInt(options.detuneOctave, 10));
+    chordTrack.addTrack(tracks);
+    if (drumTrack.length > 0) tracks.push(drumTrack);
+    return {
+      tempo: startingTempo,
+      instrument: instrument,
+      tracks: tracks,
+      totalDuration: lastEventTime
+    };
+  };
+  function setChannel(channel) {
+    for (var i = currentTrack.length - 1; i >= 0; i--) {
+      if (currentTrack[i].cmd === "program") {
+        currentTrack[i].channel = channel;
+        return;
+      }
+    }
+  }
+  function timeToRealTime(time) {
+    return time / 1000000;
+  }
+  function durationRounded(duration) {
+    return Math.round(duration * tempoChangeFactor * 1000000) / 1000000;
+  }
+  function preProcess(voices, options) {
+    for (var i = 0; i < voices.length; i++) {
+      var voice = voices[i];
+      var ties = {};
+      var startingTempo = options.qpm;
+      var timeCounter = 0;
+      var tempoMultiplier = 1;
+      for (var j = 0; j < voice.length; j++) {
+        var element = voice[j];
+        if (element.el_type === 'tempo') {
+          if (!startingTempo) startingTempo = element.qpm;else tempoMultiplier = element.qpm ? startingTempo / element.qpm : 1;
+          continue;
+        }
+
+        // For convenience, put the current time in each event so that it doesn't have to be calculated in the complicated stuff that follows.
+        element.time = timeCounter;
+        var thisDuration = element.duration ? element.duration : 0;
+        timeCounter += Math.round(thisDuration * tempoMultiplier * 1000000); // To compensate for JS rounding problems, do all intermediate calcs on integers.
+
+        // If there are pitches then put the duration in the pitch object and if there are ties then change the duration of the first note in the tie.
+        if (element.pitches) {
+          for (var k = 0; k < element.pitches.length; k++) {
+            var pitch = element.pitches[k];
+            if (pitch) {
+              pitch.duration = element.duration;
+              if (pitch.startTie) {
+                //console.log(element)
+                if (ties[pitch.pitch] === undefined)
+                  // We might have three notes tied together - if so just add this duration.
+                  ties[pitch.pitch] = {
+                    el: j,
+                    pitch: k
+                  };else {
+                  voice[ties[pitch.pitch].el].pitches[ties[pitch.pitch].pitch].duration += pitch.duration;
+                  element.pitches[k] = null;
+                }
+                //console.log(">>> START", JSON.stringify(ties));
+              } else if (pitch.endTie) {
+                //console.log(element)
+                var tie = ties[pitch.pitch];
+                //console.log(">>> END", pitch.pitch, tie, JSON.stringify(ties));
+                if (tie) {
+                  var dur = pitch.duration;
+                  delete voice[tie.el].pitches[tie.pitch].startTie;
+                  voice[tie.el].pitches[tie.pitch].duration += dur;
+                  element.pitches[k] = null;
+                  delete ties[pitch.pitch];
+                } else {
+                  delete pitch.endTie;
+                }
+              }
+            }
+          }
+          delete element.duration;
+        }
+      }
+      for (var key in ties) {
+        if (ties.hasOwnProperty(key)) {
+          var item = ties[key];
+          delete voice[item.el].pitches[item.pitch].startTie;
+        }
+      }
+      // voices[0].forEach(v => delete v.elem)
+      // voices[1].forEach(v => delete v.elem)
+      // console.log(JSON.stringify(voices))
+    }
+  }
+
+  function getBeatFraction(meter) {
+    switch (parseInt(meter.den, 10)) {
+      case 2:
+        return 0.5;
+      case 4:
+        return 0.25;
+      case 8:
+        if (meter.num % 3 === 0) return 0.375;else return 0.125;
+      case 16:
+        return 0.125;
+    }
+    return 0.25;
+  }
+  function calcBeat(measureStart, beatLength, currTime) {
+    var distanceFromStart = currTime - measureStart;
+    return distanceFromStart / beatLength;
+  }
+  function processVolume(beat, voiceOff, pitchIndexOfNote) {
+    if (voiceOff) return 0;
+    var pitchStressBeat1 = stressBeat1;
+    var pitchStressBeatDown = stressBeatDown;
+    var pitchStressBeatUp = stressBeatUp;
+    if (pitchIndexOfNote !== undefined && volumesPerNotePitch.length >= pitchIndexOfNote + 1) {
+      pitchStressBeat1 = volumesPerNotePitch[pitchIndexOfNote][0];
+      pitchStressBeatDown = volumesPerNotePitch[pitchIndexOfNote][1];
+      pitchStressBeatUp = volumesPerNotePitch[pitchIndexOfNote][2];
+    }
+    var volume;
+    // MAE 21 Jun 2024 - This previously wasn't allowing zero volume to be applied
+    if (nextVolume !== undefined) {
+      volume = nextVolume;
+      nextVolume = undefined;
+    } else if (!doBeatAccents) {
+      volume = pitchStressBeatDown;
+    } else if (pickupLength > beat) {
+      volume = pitchStressBeatUp;
+    } else {
+      //var barLength = meter.num / meter.den;
+      var barBeat = calcBeat(lastBarTime, getBeatFraction(meter), beat);
+      if (barBeat === 0) volume = pitchStressBeat1;else if (parseInt(barBeat, 10) === barBeat) volume = pitchStressBeatDown;else volume = pitchStressBeatUp;
+    }
+    if (nextVolumeDelta) {
+      volume += nextVolumeDelta;
+      nextVolumeDelta = undefined;
+    }
+    if (volume < 0) volume = 0;
+    if (volume > 127) volume = 127;
+    return voiceOff ? 0 : volume;
+  }
+  function findNoteModifications(elem, velocity) {
+    var ret = {};
+    if (elem.decoration) {
+      for (var d = 0; d < elem.decoration.length; d++) {
+        if (elem.decoration[d] === 'staccato') ret.thisBreakBetweenNotes = 'staccato';else if (elem.decoration[d] === 'tenuto') ret.thisBreakBetweenNotes = 'tenuto';else if (elem.decoration[d] === 'accent') ret.velocity = Math.min(127, velocity * 1.5);else if (elem.decoration[d] === 'trill') ret.noteModification = "trill";else if (elem.decoration[d] === 'lowermordent') ret.noteModification = "lowermordent";else if (elem.decoration[d] === 'uppermordent') ret.noteModification = "pralltriller";else if (elem.decoration[d] === 'mordent') ret.noteModification = "mordent";else if (elem.decoration[d] === 'turn') ret.noteModification = "turn";else if (elem.decoration[d] === 'roll') ret.noteModification = "roll";else if (elem.decoration[d] === 'pralltriller') ret.noteModification = "pralltriller";else if (elem.decoration[d] === 'trillh') ret.noteModification = "trillh";
+      }
+    }
+    return ret;
+  }
+  function doModifiedNotes(noteModification, p) {
+    var noteTime;
+    var numNotes;
+    var start = p.start;
+    var pp;
+    var runningDuration = p.duration;
+    var shortestNote = durationRounded(1.0 / 32);
+    switch (noteModification) {
+      case "trill":
+        var note = 2;
+        while (runningDuration > 0) {
+          currentTrack.push({
+            cmd: 'note',
+            pitch: p.pitch + note,
+            volume: p.volume,
+            start: start,
+            duration: shortestNote,
+            gap: 0,
+            instrument: currentInstrument,
+            style: 'decoration'
+          });
+          note = note === 2 ? 0 : 2;
+          runningDuration -= shortestNote;
+          start += shortestNote;
+        }
+        break;
+      case "trillh":
+        var note = 1;
+        while (runningDuration > 0) {
+          currentTrack.push({
+            cmd: 'note',
+            pitch: p.pitch + note,
+            volume: p.volume,
+            start: start,
+            duration: shortestNote,
+            gap: 0,
+            instrument: currentInstrument,
+            style: 'decoration'
+          });
+          note = note === 1 ? 0 : 1;
+          runningDuration -= shortestNote;
+          start += shortestNote;
+        }
+        break;
+      case "pralltriller":
+        currentTrack.push({
+          cmd: 'note',
+          pitch: p.pitch,
+          volume: p.volume,
+          start: start,
+          duration: shortestNote,
+          gap: 0,
+          instrument: currentInstrument,
+          style: 'decoration'
+        });
+        runningDuration -= shortestNote;
+        start += shortestNote;
+        currentTrack.push({
+          cmd: 'note',
+          pitch: p.pitch + 2,
+          volume: p.volume,
+          start: start,
+          duration: shortestNote,
+          gap: 0,
+          instrument: currentInstrument,
+          style: 'decoration'
+        });
+        runningDuration -= shortestNote;
+        start += shortestNote;
+        currentTrack.push({
+          cmd: 'note',
+          pitch: p.pitch,
+          volume: p.volume,
+          start: start,
+          duration: runningDuration,
+          gap: 0,
+          instrument: currentInstrument
+        });
+        break;
+      case "mordent":
+      case "lowermordent":
+        currentTrack.push({
+          cmd: 'note',
+          pitch: p.pitch,
+          volume: p.volume,
+          start: start,
+          duration: shortestNote,
+          gap: 0,
+          instrument: currentInstrument,
+          style: 'decoration'
+        });
+        runningDuration -= shortestNote;
+        start += shortestNote;
+        currentTrack.push({
+          cmd: 'note',
+          pitch: p.pitch - 2,
+          volume: p.volume,
+          start: start,
+          duration: shortestNote,
+          gap: 0,
+          instrument: currentInstrument,
+          style: 'decoration'
+        });
+        runningDuration -= shortestNote;
+        start += shortestNote;
+        currentTrack.push({
+          cmd: 'note',
+          pitch: p.pitch,
+          volume: p.volume,
+          start: start,
+          duration: runningDuration,
+          gap: 0,
+          instrument: currentInstrument
+        });
+        break;
+      case "turn":
+        shortestNote = p.duration / 4;
+        currentTrack.push({
+          cmd: 'note',
+          pitch: p.pitch + 2,
+          volume: p.volume,
+          start: start,
+          duration: shortestNote,
+          gap: 0,
+          instrument: currentInstrument,
+          style: 'decoration'
+        });
+        currentTrack.push({
+          cmd: 'note',
+          pitch: p.pitch,
+          volume: p.volume,
+          start: start + shortestNote,
+          duration: shortestNote,
+          gap: 0,
+          instrument: currentInstrument,
+          style: 'decoration'
+        });
+        currentTrack.push({
+          cmd: 'note',
+          pitch: p.pitch - 1,
+          volume: p.volume,
+          start: start + shortestNote * 2,
+          duration: shortestNote,
+          gap: 0,
+          instrument: currentInstrument,
+          style: 'decoration'
+        });
+        currentTrack.push({
+          cmd: 'note',
+          pitch: p.pitch,
+          volume: p.volume,
+          start: start + shortestNote * 3,
+          duration: shortestNote,
+          gap: 0,
+          instrument: currentInstrument,
+          style: 'decoration'
+        });
+        break;
+      case "roll":
+        while (runningDuration > 0) {
+          currentTrack.push({
+            cmd: 'note',
+            pitch: p.pitch,
+            volume: p.volume,
+            start: start,
+            duration: shortestNote,
+            gap: 0,
+            instrument: currentInstrument,
+            style: 'decoration'
+          });
+          runningDuration -= shortestNote * 2;
+          start += shortestNote * 2;
+        }
+        break;
+    }
+  }
+  function writeNote(elem, voiceOff) {
+    //
+    // Create a series of note events to append to the current track.
+    // The output event is one of: { pitchStart: pitch_in_abc_units, volume: from_1_to_64 }
+    // { pitchStop: pitch_in_abc_units }
+    // { moveTime: duration_in_abc_units }
+    // If there are guitar chords, then they are put in a separate track, but they have the same format.
+    //
+
+    //var trackStartingIndex = currentTrack.length;
+
+    var velocity = processVolume(timeToRealTime(elem.time), voiceOff);
+    chordTrack.processChord(elem);
+
+    // if there are grace notes, then also play them.
+    // I'm not sure there is an exact rule for the length of the notes. My rule, unless I find
+    // a better one is: the grace notes cannot take more than 1/2 of the main note's value.
+    // A grace note (of 1/8 note duration) takes 1/8 of the main note's value.
+    var graces;
+    if (elem.gracenotes && elem.pitches && elem.pitches.length > 0 && elem.pitches[0]) {
+      graces = processGraceNotes(elem.gracenotes, elem.pitches[0].duration);
+      if (elem.elem) elem.elem.midiGraceNotePitches = writeGraceNotes(graces, timeToRealTime(elem.time), velocity * 2 / 3, currentInstrument); // make the graces a little quieter.
+    }
+
+    // The beat fraction is the note that gets a beat (.25 is a quarter note)
+    // The tempo is in minutes and we want to get to milliseconds.
+    // If the element is inside a repeat, there may be more than one value. If there is one value,
+    // then just store that as a number. If there are more than one value, then change that to
+    // an array and return all of them.
+    if (elem.elem) {
+      var rt = timeToRealTime(elem.time);
+      var ms = rt / beatFraction / startingTempo * 60 * 1000;
+      if (elem.elem.currentTrackMilliseconds === undefined) {
+        elem.elem.currentTrackMilliseconds = ms;
+        elem.elem.currentTrackWholeNotes = rt;
+      } else {
+        if (elem.elem.currentTrackMilliseconds.length === undefined) {
+          if (elem.elem.currentTrackMilliseconds !== ms) {
+            elem.elem.currentTrackMilliseconds = [elem.elem.currentTrackMilliseconds, ms];
+            elem.elem.currentTrackWholeNotes = [elem.elem.currentTrackWholeNotes, rt];
+          }
+        } else {
+          // There can be duplicates if there are multiple voices
+          var found = false;
+          for (var j = 0; j < elem.elem.currentTrackMilliseconds.length; j++) {
+            if (elem.elem.currentTrackMilliseconds[j] === ms) found = true;
+          }
+          if (!found) {
+            elem.elem.currentTrackMilliseconds.push(ms);
+            elem.elem.currentTrackWholeNotes.push(rt);
+          }
+        }
+      }
+    }
+    //var tieAdjustment = 0;
+    if (elem.pitches) {
+      var thisBreakBetweenNotes = '';
+      var ret = findNoteModifications(elem, velocity);
+      if (ret.thisBreakBetweenNotes) thisBreakBetweenNotes = ret.thisBreakBetweenNotes;
+      if (ret.velocity) velocity = ret.velocity;
+
+      // TODO-PER: Can also make a different sound on style=x and style=harmonic
+      var ePitches = elem.pitches;
+      if (elem.style === "rhythm") {
+        ePitches = chordTrack.setRhythmHead(true, elem);
+      }
+      if (elem.elem) elem.elem.midiPitches = [];
+      for (var i = 0; i < ePitches.length; i++) {
+        //here we can set the volume for each note in a chord, if specified
+        var pitchVelocity = velocity;
+        if (!ret.velocity && Array.isArray(elem.decoration) && elem.decoration.length > i) {
+          pitchVelocity = processVolume(timeToRealTime(elem.time), voiceOff, i);
+        }
+        var note = ePitches[i];
+        if (!note) continue;
+        if (note.startSlur) slurCount += note.startSlur.length;
+        if (note.endSlur) slurCount -= note.endSlur.length;
+        var actualPitch = note.actualPitch ? note.actualPitch : adjustPitch(note);
+        if (currentInstrument === drumInstrument && percmap) {
+          var name = pitchesToPerc(note);
+          if (name && percmap[name]) actualPitch = percmap[name].sound;
+        }
+        var p = {
+          cmd: 'note',
+          pitch: actualPitch,
+          volume: pitchVelocity,
+          start: timeToRealTime(elem.time),
+          duration: durationRounded(note.duration),
+          instrument: currentInstrument,
+          startChar: elem.elem.startChar,
+          endChar: elem.elem.endChar
+        };
+        p = adjustForMicroTone(p);
+        if (elem.gracenotes) {
+          p.duration = p.duration / 2;
+          p.start = p.start + p.duration;
+        }
+        if (elem.elem) elem.elem.midiPitches.push(p);
+        if (ret.noteModification) {
+          doModifiedNotes(ret.noteModification, p);
+        } else {
+          if (slurCount > 0) p.endType = 'tenuto';else if (thisBreakBetweenNotes) p.endType = thisBreakBetweenNotes;
+          switch (p.endType) {
+            case "tenuto":
+              p.gap = slurredBreakBetweenNotes;
+              break;
+            case "staccato":
+              var d = p.duration * staccatoBreakBetweenNotes;
+              p.gap = startingTempo / 60 * d;
+              break;
+            default:
+              p.gap = normalBreakBetweenNotes;
+              break;
+          }
+          currentTrack.push(p);
+        }
+      }
+      lastNoteDurationPosition = currentTrack.length - 1;
+    }
+    var realDur = getRealDuration(elem);
+    lastEventTime = Math.max(lastEventTime, timeToRealTime(elem.time) + durationRounded(realDur));
+  }
+  function getRealDuration(elem) {
+    if (elem.pitches && elem.pitches.length > 0 && elem.pitches[0]) return elem.pitches[0].duration;
+    if (elem.elem) return elem.elem.duration;
+    return elem.duration;
+  }
+  var scale = [0, 2, 4, 5, 7, 9, 11];
+  function adjustPitch(note) {
+    if (note.midipitch !== undefined) return note.midipitch; // The pitch might already be known, for instance if there is a drummap.
+    var pitch = note.pitch;
+    if (note.accidental) {
+      switch (note.accidental) {
+        // change that pitch (not other octaves) for the rest of the bar
+        case "sharp":
+          barAccidentals[pitch] = 1;
+          break;
+        case "flat":
+          barAccidentals[pitch] = -1;
+          break;
+        case "natural":
+          barAccidentals[pitch] = 0;
+          break;
+        case "dblsharp":
+          barAccidentals[pitch] = 2;
+          break;
+        case "dblflat":
+          barAccidentals[pitch] = -2;
+          break;
+        case "quartersharp":
+          barAccidentals[pitch] = 0.25;
+          break;
+        case "quarterflat":
+          barAccidentals[pitch] = -0.25;
+          break;
+      }
+    }
+    var actualPitch = extractOctave(pitch) * 12 + scale[extractNote(pitch)] + 60;
+    if (barAccidentals[pitch] !== undefined) {
+      // An accidental is always taken at face value and supersedes the key signature.
+      actualPitch += barAccidentals[pitch];
+    } else {
+      // use normal accidentals
+      actualPitch += accidentals[extractNote(pitch)];
+    }
+    actualPitch += transpose;
+    return actualPitch;
+  }
+  function setKeySignature(elem) {
+    var accidentals = [0, 0, 0, 0, 0, 0, 0];
+    if (!elem.accidentals) return accidentals;
+    for (var i = 0; i < elem.accidentals.length; i++) {
+      var acc = elem.accidentals[i];
+      var d;
+      switch (acc.acc) {
+        case "flat":
+          d = -1;
+          break;
+        case "quarterflat":
+          d = -0.25;
+          break;
+        case "sharp":
+          d = 1;
+          break;
+        case "quartersharp":
+          d = 0.25;
+          break;
+        default:
+          d = 0;
+          break;
+      }
+      var lowercase = acc.note.toLowerCase();
+      var note = extractNote(lowercase.charCodeAt(0) - 'c'.charCodeAt(0));
+      accidentals[note] += d;
+    }
+    return accidentals;
+  }
+  function processGraceNotes(graces, companionDuration) {
+    // Grace notes take up half of the note value. So if there are many of them they are all real short.
+    var graceDuration = 0;
+    var ret = [];
+    var grace;
+    for (var g = 0; g < graces.length; g++) {
+      grace = graces[g];
+      graceDuration += grace.duration;
+    }
+    var multiplier = companionDuration / 2 / graceDuration;
+    for (g = 0; g < graces.length; g++) {
+      grace = graces[g];
+      var actualPitch = adjustPitch(grace);
+      if (currentInstrument === drumInstrument && percmap) {
+        var name = pitchesToPerc(grace);
+        if (name && percmap[name]) actualPitch = percmap[name].sound;
+      }
+      var pitch = {
+        pitch: actualPitch,
+        duration: grace.duration * multiplier
+      };
+      pitch = adjustForMicroTone(pitch);
+      ret.push(pitch);
+    }
+    return ret;
+  }
+  function writeGraceNotes(graces, start, velocity, currentInstrument) {
+    var midiGrace = [];
+    velocity = Math.round(velocity);
+    for (var g = 0; g < graces.length; g++) {
+      var gp = graces[g];
+      currentTrack.push({
+        cmd: 'note',
+        pitch: gp.pitch,
+        volume: velocity,
+        start: start,
+        duration: gp.duration,
+        gap: 0,
+        instrument: currentInstrument,
+        style: 'grace'
+      });
+      midiGrace.push({
+        pitch: gp.pitch,
+        durationInMeasures: gp.duration,
+        volume: velocity,
+        instrument: currentInstrument
+      });
+      start += gp.duration;
+    }
+    return midiGrace;
+  }
+  var quarterToneFactor = 0.02930223664349;
+  function adjustForMicroTone(description) {
+    // if the pitch is not a whole number then make it a whole number and add a tuning factor
+    var pitch = '' + description.pitch;
+    if (pitch.indexOf(".75") >= 0) {
+      description.pitch = Math.round(description.pitch);
+      description.cents = -50;
+    } else if (pitch.indexOf(".25") >= 0) {
+      description.pitch = Math.round(description.pitch);
+      description.cents = 50;
+    }
+    return description;
+  }
+  function extractOctave(pitch) {
+    return Math.floor(pitch / 7);
+  }
+  function extractNote(pitch) {
+    pitch = pitch % 7;
+    if (pitch < 0) pitch += 7;
+    return pitch;
+  }
+  function normalizeDrumDefinition(params) {
+    // Be very strict with the drum definition. If anything is not perfect,
+    // just turn the drums off.
+    // Perhaps all of this logic belongs in the parser instead.
+    if (params.pattern.length === 0 || params.on === false) return {
+      on: false
+    };
+    var str = params.pattern[0];
+    var events = [];
+    var event = "";
+    var totalPlay = 0;
+    for (var i = 0; i < str.length; i++) {
+      if (str[i] === 'd') totalPlay++;
+      if (str[i] === 'd' || str[i] === 'z') {
+        if (event.length !== 0) {
+          events.push(event);
+          event = str[i];
+        } else event = event + str[i];
+      } else {
+        if (event.length === 0) {
+          // there was an error: the string should have started with d or z
+          return {
+            on: false
+          };
+        }
+        event = event + str[i];
+      }
+    }
+    if (event.length !== 0) events.push(event);
+
+    // Now the events array should have one item per event.
+    // There should be two more params for each event: the volume and the pitch.
+    if (params.pattern.length !== totalPlay * 2 + 1) return {
+      on: false
+    };
+    var ret = {
+      on: true,
+      bars: params.bars,
+      pattern: []
+    };
+    var beatLength = getBeatFraction(meter);
+    var playCount = 0;
+    for (var j = 0; j < events.length; j++) {
+      event = events[j];
+      var len = 1;
+      var div = false;
+      var num = 0;
+      for (var k = 1; k < event.length; k++) {
+        switch (event[k]) {
+          case "/":
+            if (num !== 0) len *= num;
+            num = 0;
+            div = true;
+            break;
+          case "1":
+          case "2":
+          case "3":
+          case "4":
+          case "5":
+          case "6":
+          case "7":
+          case "8":
+          case "9":
+            num = num * 10 + event[k];
+            break;
+          default:
+            return {
+              on: false
+            };
+        }
+      }
+      if (div) {
+        if (num === 0) num = 2; // a slash by itself is interpreted as "/2"
+        len /= num;
+      } else if (num) len *= num;
+      if (event[0] === 'd') {
+        ret.pattern.push({
+          len: len * beatLength,
+          pitch: params.pattern[1 + playCount],
+          velocity: params.pattern[1 + playCount + totalPlay]
+        });
+        playCount++;
+      } else ret.pattern.push({
+        len: len * beatLength,
+        pitch: null
+      });
+    }
+    drumBars = params.bars ? params.bars : 1;
+    return ret;
+  }
+  function alignDrumToMeter() {
+    if (!drumDefinition || !drumDefinition.pattern) {
+      return;
+    }
+    var ret = drumDefinition;
+    // Now normalize the pattern to cover the correct number of measures. The note lengths passed are relative to each other and need to be scaled to fit a measure.
+    var totalTime = 0;
+    var measuresPerBeat = meter.num / meter.den;
+    for (var ii = 0; ii < ret.pattern.length; ii++) {
+      totalTime += ret.pattern[ii].len;
+    }
+    var factor = totalTime / drumBars / measuresPerBeat;
+    for (ii = 0; ii < ret.pattern.length; ii++) {
+      ret.pattern[ii].len = ret.pattern[ii].len / factor;
+    }
+    drumDefinition = ret;
+  }
+  function writeDrum(channel) {
+    if (drumTrack.length === 0 && !drumDefinition.on) return;
+    var measureLen = meter.num / meter.den;
+    if (drumTrack.length === 0) {
+      if (lastEventTime < measureLen) return; // This is true if there are pickup notes. The drum doesn't start until the first full measure.
+      drumTrack.push({
+        cmd: 'program',
+        channel: channel,
+        instrument: drumInstrument
+      });
+    }
+    if (!drumDefinition.on) {
+      // this is the case where there has been a drum track, but it was specifically turned off.
+      return;
+    }
+    var start = lastBarTime;
+    for (var i = 0; i < drumDefinition.pattern.length; i++) {
+      var len = durationRounded(drumDefinition.pattern[i].len);
+      if (drumDefinition.pattern[i].pitch) {
+        drumTrack.push({
+          cmd: 'note',
+          pitch: drumDefinition.pattern[i].pitch,
+          volume: drumDefinition.pattern[i].velocity,
+          start: start,
+          duration: len,
+          gap: 0,
+          instrument: drumInstrument
+        });
+      }
+      start += len;
+    }
+  }
+  function findOctaves(tracks, detuneCents) {
+    var timing = {};
+    for (var i = 0; i < tracks.length; i++) {
+      for (var j = 0; j < tracks[i].length; j++) {
+        var note = tracks[i][j];
+        if (note.cmd === "note") {
+          if (timing[note.start] === undefined) timing[note.start] = [];
+          timing[note.start].push({
+            track: i,
+            event: j,
+            pitch: note.pitch
+          });
+        }
+      }
+    }
+    var keys = Object.keys(timing);
+    for (i = 0; i < keys.length; i++) {
+      var arr = timing[keys[i]];
+      if (arr.length > 1) {
+        arr = arr.sort(function (a, b) {
+          return a.pitch - b.pitch;
+        });
+        var topEvent = arr[arr.length - 1];
+        var topNote = topEvent.pitch % 12;
+        var found = false;
+        for (j = 0; !found && j < arr.length - 1; j++) {
+          if (arr[j].pitch % 12 === topNote) found = true;
+        }
+        if (found) {
+          var event = tracks[topEvent.track][topEvent.event];
+          if (!event.cents) event.cents = 0;
+          event.cents += detuneCents;
+        }
+      }
+    }
+  }
+})();
+module.exports = flatten;
+
+/***/ }),
+
+/***/ "./src/timing/abc_midi_sequencer.js":
+/*!******************************************!*\
+  !*** ./src/timing/abc_midi_sequencer.js ***!
+  \******************************************/
+/***/ (function(module, __unused_webpack_exports, __webpack_require__) {
+
+//    abc_midi_sequencer.js: Turn parsed abc into a linear series of events.
+
+var sequence;
+var parseCommon = __webpack_require__(/*! ../parse/abc_common */ "./src/parse/abc_common.js");
+var Repeats = __webpack_require__(/*! ./repeats */ "./src/timing/repeats.js");
+(function () {
+  "use strict";
+
+  var initialMeasureLength = 0;
+  var measureLength = 1; // This should be set by the meter, but just in case that is missing, we'll take a guess.
+  // The abc is provided to us line by line. It might have repeats in it. We want to rearrange the elements to
+  // be an array of voices with all the repeats embedded, and no lines. Then it is trivial to go through the events
+  // one at a time and turn it into midi.
+
+  var PERCUSSION_PROGRAM = 128;
+  sequence = function sequence(abctune, options) {
+    // Global options
+    options = options || {};
+    var qpm;
+    var program = options.program || 0; // The program if there isn't a program specified.
+    var transpose = options.midiTranspose || 0;
+    // If the tune has a visual transpose then that needs to be subtracted out because we are getting the visual object.
+    if (abctune.visualTranspose) transpose -= abctune.visualTranspose;
+    var channel = options.channel || 0;
+    var channelExplicitlySet = false;
+    var drumPattern = options.drum || "";
+    var drumBars = options.drumBars || 1;
+    var drumIntro = options.drumIntro || 0;
+    var drumOn = drumPattern !== "";
+    var drumOffAfterIntro = !!options.drumOff;
+    var style = []; // The note head style for each voice.
+    var rhythmHeadThisBar = false; // Rhythm notation was detected.
+    var crescendoSize = 50; // how much to increase or decrease volume when crescendo/diminuendo is encountered.
+
+    // All of the above overrides need to be integers
+    program = parseInt(program, 10);
+    transpose = parseInt(transpose, 10);
+    channel = parseInt(channel, 10);
+    if (channel === 10) program = PERCUSSION_PROGRAM;
+    drumPattern = drumPattern.split(" ");
+    drumBars = parseInt(drumBars, 10);
+    drumIntro = parseInt(drumIntro, 10);
+    var bagpipes = abctune.formatting.bagpipes; // If it is bagpipes, then the gracenotes are played on top of the main note.
+    if (bagpipes) program = 71;
+
+    // %%MIDI fermatafixed
+    // %%MIDI fermataproportional
+    // %%MIDI deltaloudness n
+    // %%MIDI gracedivider b
+    // %%MIDI ratio n m
+    // %%MIDI beat a b c n
+    // %%MIDI grace a/b
+    // %%MIDI trim x/y
+
+    // %MIDI gchordon
+    // %MIDI gchordoff
+    // %%MIDI bassprog 45
+    // %%MIDI chordprog 24
+    // %%MIDI chordname name n1 n2 n3 n4 n5 n6
+
+    //%%MIDI beat ⟨int1⟩ ⟨int2⟩ ⟨int3⟩ ⟨int4⟩: controls the volumes of the notes in a measure. The first note in a bar has volume ⟨int1⟩; other ‘strong’ notes have volume ⟨int2⟩ and all the rest have volume ⟨int3⟩. These values must be in the range 0–127. The parameter ⟨int4⟩ determines which notes are ‘strong’. If the time signature is x/y, then each note is given a position number k = 0, 1, 2. . . x-1 within each bar. If k is a multiple of ⟨int4⟩, then the note is ‘strong’.
+
+    var startingMidi = [];
+    if (abctune.formatting.midi) {
+      //console.log("MIDI Formatting:", abctune.formatting.midi);
+      var globals = abctune.formatting.midi;
+      if (globals.program && globals.program.length > 0) {
+        program = globals.program[0];
+        if (globals.program.length > 1) {
+          program = globals.program[1];
+          channel = globals.program[0];
+        }
+        channelExplicitlySet = true;
+      }
+      if (globals.transpose) transpose = globals.transpose[0];
+      if (globals.channel) {
+        channel = globals.channel[0];
+        channelExplicitlySet = true;
+      }
+      if (globals.drum) drumPattern = globals.drum;
+      if (globals.drumbars) drumBars = globals.drumbars[0];
+      if (globals.drumon) drumOn = true;
+      if (channel === 10) program = PERCUSSION_PROGRAM;
+      if (globals.beat) startingMidi.push({
+        el_type: 'beat',
+        beats: globals.beat
+      });
+      if (globals.nobeataccents) startingMidi.push({
+        el_type: 'beataccents',
+        value: false
+      });
+    }
+
+    // Specified options in abc string.
+
+    // If the tempo was passed in, use that.
+    // If the tempo is specified, use that.
+    // If there is a default, use that.
+    // Otherwise, use the default.
+    if (options.qpm) qpm = parseInt(options.qpm, 10);else if (abctune.metaText.tempo) qpm = interpretTempo(abctune.metaText.tempo, abctune.getBeatLength(), 60);else if (options.defaultQpm) qpm = options.defaultQpm;else qpm = 180; // The tempo if there isn't a tempo specified.
+
+    var startVoice = [];
+    if (bagpipes) startVoice.push({
+      el_type: 'bagpipes'
+    });
+    startVoice.push({
+      el_type: 'instrument',
+      program: program
+    });
+    if (channel) startVoice.push({
+      el_type: 'channel',
+      channel: channel
+    });
+    if (transpose) startVoice.push({
+      el_type: 'transpose',
+      transpose: transpose
+    });
+    startVoice.push({
+      el_type: 'tempo',
+      qpm: qpm
+    });
+    for (var ss = 0; ss < startingMidi.length; ss++) {
+      startVoice.push(startingMidi[ss]);
+    }
+
+    // the relevant part of the input structure is:
+    // abctune
+    //		array lines
+    //			array staff
+    //				object key
+    //				object meter
+    //				array voices
+    //					array abcelem
+
+    // visit each voice completely in turn
+    var voices = [];
+    var clefTransposeActive = [];
+    var inCrescendo = [];
+    var inDiminuendo = [];
+    var durationCounter = [0];
+    var tempoChanges = {};
+    tempoChanges["0"] = {
+      el_type: 'tempo',
+      qpm: qpm,
+      timing: 0
+    };
+    var currentVolume;
+    var repeats = [];
+    var startingDrumSet = false;
+    var lines = abctune.lines; //abctune.deline(); TODO-PER: can switch to this, then simplify the loops below.
+    for (var i = 0; i < lines.length; i++) {
+      // For each group of staff lines in the tune.
+      var line = lines[i];
+      if (line.staff) {
+        var setDynamics = function setDynamics(elem) {
+          var volumes = {
+            //stressBeat1, stressBeatDown, stressBeatUp
+            'pppp': [15, 10, 5, 1],
+            'ppp': [30, 20, 10, 1],
+            'pp': [45, 35, 20, 1],
+            'p': [60, 50, 35, 1],
+            'mp': [75, 65, 50, 1],
+            'mf': [90, 80, 65, 1],
+            'f': [105, 95, 80, 1],
+            'ff': [120, 110, 95, 1],
+            'fff': [127, 125, 110, 1],
+            'ffff': [127, 125, 110, 1]
+          };
+          var dynamicType;
+          if (elem.decoration) {
+            if (elem.decoration.indexOf('pppp') >= 0) dynamicType = 'pppp';else if (elem.decoration.indexOf('ppp') >= 0) dynamicType = 'ppp';else if (elem.decoration.indexOf('pp') >= 0) dynamicType = 'pp';else if (elem.decoration.indexOf('p') >= 0) dynamicType = 'p';else if (elem.decoration.indexOf('mp') >= 0) dynamicType = 'mp';else if (elem.decoration.indexOf('mf') >= 0) dynamicType = 'mf';else if (elem.decoration.indexOf('f') >= 0) dynamicType = 'f';else if (elem.decoration.indexOf('ff') >= 0) dynamicType = 'ff';else if (elem.decoration.indexOf('fff') >= 0) dynamicType = 'fff';else if (elem.decoration.indexOf('ffff') >= 0) dynamicType = 'ffff';
+            if (dynamicType) {
+              currentVolume = volumes[dynamicType].slice(0);
+              var volumesPerNotePitch = [currentVolume];
+              if (Array.isArray(elem.decoration)) {
+                volumesPerNotePitch = [];
+                elem.decoration.forEach(function (d) {
+                  if (d in volumes) volumesPerNotePitch.push(volumes[d].slice(0));
+                });
+              }
+              voices[voiceNumber].push({
+                el_type: 'beat',
+                beats: currentVolume.slice(0),
+                volumesPerNotePitch: volumesPerNotePitch
+              });
+              inCrescendo[k] = false;
+              inDiminuendo[k] = false;
+            }
+            if (elem.decoration.indexOf("crescendo(") >= 0) {
+              var n = numNotesToDecoration(voice, v, "crescendo)");
+              var top = Math.min(127, currentVolume[0] + crescendoSize);
+              var endDec = endingVolume(voice, v + n + 1, Object.keys(volumes));
+              if (endDec) top = volumes[endDec][0];
+              if (n > 0) inCrescendo[k] = Math.floor((top - currentVolume[0]) / n);else inCrescendo[k] = false;
+              inDiminuendo[k] = false;
+            } else if (elem.decoration.indexOf("crescendo)") >= 0) {
+              inCrescendo[k] = false;
+            } else if (elem.decoration.indexOf("diminuendo(") >= 0) {
+              var n2 = numNotesToDecoration(voice, v, "diminuendo)");
+              var bottom = Math.max(15, currentVolume[0] - crescendoSize);
+              var endDec2 = endingVolume(voice, v + n2 + 1, Object.keys(volumes));
+              if (endDec2) bottom = volumes[endDec2][0];
+              inCrescendo[k] = false;
+              if (n2 > 0) inDiminuendo[k] = Math.floor((bottom - currentVolume[0]) / n2);else inDiminuendo[k] = false;
+            } else if (elem.decoration.indexOf("diminuendo)") >= 0) {
+              inDiminuendo[k] = false;
+            }
+          }
+        };
+        var staves = line.staff;
+        var voiceNumber = 0;
+        for (var j = 0; j < staves.length; j++) {
+          var staff = staves[j];
+          if (staff.clef && staff.clef.type === "TAB") continue;
+
+          // For each staff line
+          for (var k = 0; k < staff.voices.length; k++) {
+            // For each voice in a staff line
+            var voice = staff.voices[k];
+            if (!voices[voiceNumber]) {
+              voices[voiceNumber] = [].concat(JSON.parse(JSON.stringify(startVoice)));
+              var voiceName = getTrackTitle(line.staff, voiceNumber);
+              if (voiceName) voices[voiceNumber].unshift({
+                el_type: "name",
+                trackName: voiceName
+              });
+              repeats[voiceNumber] = new Repeats(voices[voiceNumber]);
+            }
+            // Negate any transposition for the percussion staff.
+            if (transpose && staff.clef.type === "perc") voices[voiceNumber].push({
+              el_type: 'transpose',
+              transpose: 0
+            });
+            if (staff.clef && staff.clef.type === 'perc' && !channelExplicitlySet) {
+              for (var cl = 0; cl < voices[voiceNumber].length; cl++) {
+                if (voices[voiceNumber][cl].el_type === 'instrument') voices[voiceNumber][cl].program = PERCUSSION_PROGRAM;
+              }
+            } else if (staff.key) {
+              addKey(voices[voiceNumber], staff.key);
+            }
+            if (staff.meter) {
+              addMeter(voices[voiceNumber], staff.meter);
+            }
+            if (!startingDrumSet && drumOn) {
+              // drum information is only needed once, so use the first line and track 0.
+              voices[voiceNumber].push({
+                el_type: 'drum',
+                params: {
+                  pattern: drumPattern,
+                  bars: drumBars,
+                  on: drumOn,
+                  intro: drumIntro
+                }
+              });
+              startingDrumSet = true;
+            }
+            if (staff.clef && staff.clef.type !== "perc" && staff.clef.transpose) {
+              staff.clef.el_type = 'clef';
+              voices[voiceNumber].push({
+                el_type: 'transpose',
+                transpose: staff.clef.transpose
+              });
+              clefTransposeActive[voiceNumber] = false;
+            }
+            if (staff.clef && staff.clef.type) {
+              if (staff.clef.type.indexOf("-8") >= 0) {
+                voices[voiceNumber].push({
+                  el_type: 'transpose',
+                  transpose: -12
+                });
+                clefTransposeActive[voiceNumber] = true;
+              } else if (staff.clef.type.indexOf("+8") >= 0) {
+                voices[voiceNumber].push({
+                  el_type: 'transpose',
+                  transpose: 12
+                });
+                clefTransposeActive[voiceNumber] = true;
+              } else {
+                // if we had a previous treble+8 and now have a regular clef, then cancel the transposition
+                if (clefTransposeActive[voiceNumber]) {
+                  voices[voiceNumber].push({
+                    el_type: 'transpose',
+                    transpose: 0
+                  });
+                  clefTransposeActive[voiceNumber] = false;
+                }
+              }
+            }
+            if (abctune.formatting.midi && abctune.formatting.midi.drumoff) {
+              // If there is a drum off command right at the beginning it is put in the metaText instead of the stream,
+              // so we will just insert it here.
+              voices[voiceNumber].push({
+                el_type: 'bar'
+              });
+              voices[voiceNumber].push({
+                el_type: 'drum',
+                params: {
+                  pattern: "",
+                  on: false
+                }
+              });
+            }
+            var noteEventsInBar = 0;
+            var tripletMultiplier = 0;
+            var tripletDurationTotal = 0; // try to mitigate the js rounding problems.
+            var tripletDurationCount = 0;
+            currentVolume = [105, 95, 85, 1];
+            for (var v = 0; v < voice.length; v++) {
+              // For each element in a voice
+              var elem = voice[v];
+              switch (elem.el_type) {
+                case "note":
+                  if (inCrescendo[k]) {
+                    currentVolume[0] += inCrescendo[k];
+                    currentVolume[1] += inCrescendo[k];
+                    currentVolume[2] += inCrescendo[k];
+                    voices[voiceNumber].push({
+                      el_type: 'beat',
+                      beats: currentVolume.slice(0)
+                    });
+                  }
+                  if (inDiminuendo[k]) {
+                    currentVolume[0] += inDiminuendo[k];
+                    currentVolume[1] += inDiminuendo[k];
+                    currentVolume[2] += inDiminuendo[k];
+                    voices[voiceNumber].push({
+                      el_type: 'beat',
+                      beats: currentVolume.slice(0)
+                    });
+                  }
+                  setDynamics(elem);
+
+                  // regular items are just pushed.
+                  if (!elem.rest || elem.rest.type !== 'spacer') {
+                    var noteElem = {
+                      elem: elem,
+                      el_type: "note",
+                      timing: durationCounter[voiceNumber]
+                    }; // Make a copy so that modifications aren't kept except for adding the midiPitches
+                    if (elem.style) noteElem.style = elem.style;else if (style[voiceNumber]) noteElem.style = style[voiceNumber];
+                    noteElem.duration = elem.duration === 0 ? 0.25 : elem.duration;
+                    if (elem.startTriplet) {
+                      tripletMultiplier = elem.tripletMultiplier;
+                      tripletDurationTotal = elem.startTriplet * tripletMultiplier * elem.duration;
+                      if (elem.startTriplet !== elem.tripletR) {
+                        // most commonly (3:2:2
+                        if (v + elem.tripletR <= voice.length) {
+                          var durationTotal = 0;
+                          for (var w = v; w < v + elem.tripletR; w++) {
+                            durationTotal += voice[w].duration;
+                          }
+                          tripletDurationTotal = tripletMultiplier * durationTotal;
+                        }
+                      }
+                      noteElem.duration = noteElem.duration * tripletMultiplier;
+                      noteElem.duration = Math.round(noteElem.duration * 1000000) / 1000000;
+                      tripletDurationCount = noteElem.duration;
+                    } else if (tripletMultiplier) {
+                      if (elem.endTriplet) {
+                        tripletMultiplier = 0;
+                        noteElem.duration = Math.round((tripletDurationTotal - tripletDurationCount) * 1000000) / 1000000;
+                      } else {
+                        noteElem.duration = noteElem.duration * tripletMultiplier;
+                        noteElem.duration = Math.round(noteElem.duration * 1000000) / 1000000;
+                        tripletDurationCount += noteElem.duration;
+                      }
+                    }
+                    if (elem.rest) noteElem.rest = elem.rest;
+                    if (elem.decoration) noteElem.decoration = elem.decoration.slice(0);
+                    if (elem.pitches) noteElem.pitches = parseCommon.cloneArray(elem.pitches);
+                    if (elem.gracenotes) noteElem.gracenotes = parseCommon.cloneArray(elem.gracenotes);
+                    if (elem.chord) noteElem.chord = parseCommon.cloneArray(elem.chord);
+                    voices[voiceNumber].push(noteElem);
+                    if (elem.style === "rhythm") {
+                      rhythmHeadThisBar = true;
+                      chordVoiceOffThisBar(voices);
+                    }
+                    noteEventsInBar++;
+                    durationCounter[voiceNumber] += noteElem.duration;
+                  }
+                  break;
+                case "key":
+                case "keySignature":
+                  addKey(voices[voiceNumber], elem);
+                  break;
+                case "meter":
+                  addMeter(voices[voiceNumber], elem);
+                  break;
+                case "clef":
+                  // need to keep this to catch the "transpose" element.
+                  if (elem.transpose) voices[voiceNumber].push({
+                    el_type: 'transpose',
+                    transpose: elem.transpose
+                  });
+                  if (elem.type) {
+                    if (elem.type.indexOf("-8") >= 0) voices[voiceNumber].push({
+                      el_type: 'transpose',
+                      transpose: -12
+                    });else if (elem.type.indexOf("+8") >= 0) voices[voiceNumber].push({
+                      el_type: 'transpose',
+                      transpose: 12
+                    });
+                  }
+                  break;
+                case "tempo":
+                  qpm = interpretTempo(elem, abctune.getBeatLength(), qpm);
+                  voices[voiceNumber].push({
+                    el_type: 'tempo',
+                    qpm: qpm,
+                    timing: durationCounter[voiceNumber]
+                  });
+                  tempoChanges['' + durationCounter[voiceNumber]] = {
+                    el_type: 'tempo',
+                    qpm: qpm,
+                    timing: durationCounter[voiceNumber]
+                  };
+                  break;
+                case "bar":
+                  if (noteEventsInBar > 0)
+                    // don't add two bars in a row.
+                    voices[voiceNumber].push({
+                      el_type: 'bar'
+                    }); // We need the bar marking to reset the accidentals.
+                  setDynamics(elem);
+                  noteEventsInBar = 0;
+                  repeats[voiceNumber].addBar(elem, voiceNumber);
+                  rhythmHeadThisBar = false;
+                  break;
+                case 'style':
+                  style[voiceNumber] = elem.head;
+                  break;
+                case 'timeSignature':
+                  voices[voiceNumber].push(interpretMeter(elem));
+                  break;
+                case 'part':
+                  // TODO-PER: If there is a part section in the header, then this should probably affect the repeats.
+                  break;
+                case 'stem':
+                case 'scale':
+                case 'break':
+                case 'font':
+                  // These elements don't affect sound
+                  break;
+                case 'midi':
+                  //console.log("MIDI inline", elem); // TODO-PER: for debugging. Remove this.
+                  var drumChange = false;
+                  switch (elem.cmd) {
+                    case "drumon":
+                      drumOn = true;
+                      drumChange = true;
+                      break;
+                    case "drumoff":
+                      drumOn = false;
+                      drumChange = true;
+                      break;
+                    case "drum":
+                      drumPattern = elem.params;
+                      drumChange = true;
+                      break;
+                    case "drumbars":
+                      drumBars = elem.params[0];
+                      drumChange = true;
+                      break;
+                    case "drummap":
+                      // This is handled before getting here so it can be ignored.
+                      break;
+                    case "channel":
+                      // There's not much needed for the channel except to look out for the percussion channel
+                      if (elem.params[0] === 10) voices[voiceNumber].push({
+                        el_type: 'instrument',
+                        program: PERCUSSION_PROGRAM
+                      });
+                      break;
+                    case "program":
+                      addIfDifferent(voices[voiceNumber], {
+                        el_type: 'instrument',
+                        program: elem.params[0]
+                      });
+                      channelExplicitlySet = true;
+                      break;
+                    case "transpose":
+                      voices[voiceNumber].push({
+                        el_type: 'transpose',
+                        transpose: elem.params[0]
+                      });
+                      break;
+                    case "gchordoff":
+                      voices[voiceNumber].push({
+                        el_type: 'gchordOn',
+                        tacet: true
+                      });
+                      break;
+                    case "gchordon":
+                      voices[voiceNumber].push({
+                        el_type: 'gchordOn',
+                        tacet: false
+                      });
+                      break;
+                    case "beat":
+                      voices[voiceNumber].push({
+                        el_type: 'beat',
+                        beats: elem.params
+                      });
+                      break;
+                    case "nobeataccents":
+                      voices[voiceNumber].push({
+                        el_type: 'beataccents',
+                        value: false
+                      });
+                      break;
+                    case "beataccents":
+                      voices[voiceNumber].push({
+                        el_type: 'beataccents',
+                        value: true
+                      });
+                      break;
+                    case "vol":
+                    case "volinc":
+                      voices[voiceNumber].push({
+                        el_type: elem.cmd,
+                        volume: elem.params[0]
+                      });
+                      break;
+                    case "swing":
+                    case "gchord":
+                    case "bassvol":
+                    case "chordvol":
+                      voices[voiceNumber].push({
+                        el_type: elem.cmd,
+                        param: elem.params[0]
+                      });
+                      break;
+                    case "bassprog": // MAE 22 May 2024
+                    case "chordprog":
+                      // MAE 22 May 2024
+                      voices[voiceNumber].push({
+                        el_type: elem.cmd,
+                        value: elem.params[0],
+                        octaveShift: elem.params[1]
+                      });
+                      break;
+
+                    // MAE 23 Jun 2024
+                    case "gchordbars":
+                      voices[voiceNumber].push({
+                        el_type: elem.cmd,
+                        param: elem.params[0]
+                      });
+                      break;
+                    default:
+                      console.log("MIDI seq: midi cmd not handled: ", elem.cmd, elem);
+                  }
+                  if (drumChange) {
+                    voices[0].push({
+                      el_type: 'drum',
+                      params: {
+                        pattern: drumPattern,
+                        bars: drumBars,
+                        intro: drumIntro,
+                        on: drumOn
+                      }
+                    });
+                    startingDrumSet = true;
+                  }
+                  break;
+                default:
+                  console.log("MIDI: element type " + elem.el_type + " not handled.");
+              }
+            }
+            voiceNumber++;
+            if (!durationCounter[voiceNumber]) durationCounter[voiceNumber] = 0;
+          }
+        }
+      }
+    }
+    for (var r = 0; r < repeats.length; r++) {
+      voices[r] = repeats[r].resolveRepeats();
+    }
+
+    // If there are tempo changes, make sure they are in all the voices. This must be done post process because all the elements in all the voices need to be created first.
+    insertTempoChanges(voices, tempoChanges);
+    if (drumIntro) {
+      var pickups = abctune.getPickupLength();
+      // add some measures of rests to the start of each track.
+      for (var vv = 0; vv < voices.length; vv++) {
+        var insertPoint = 0;
+        while (voices[vv][insertPoint].el_type !== "note" && voices[vv].length > insertPoint) {
+          insertPoint++;
+        }
+        if (voices[vv].length > insertPoint) {
+          for (var w = 0; w < drumIntro; w++) {
+            // If it is the last measure of intro, subtract the pickups.
+            if (pickups === 0 || w < drumIntro - 1) {
+              voices[vv].splice(insertPoint, 0, {
+                el_type: "note",
+                rest: {
+                  type: "rest"
+                },
+                duration: initialMeasureLength
+              }, {
+                el_type: "bar"
+              });
+              insertPoint += 2;
+            } else {
+              voices[vv].splice(insertPoint++, 0, {
+                el_type: "note",
+                rest: {
+                  type: "rest"
+                },
+                duration: initialMeasureLength - pickups
+              });
+            }
+          }
+          if (drumOffAfterIntro) {
+            drumOn = false;
+            voices[vv].splice(insertPoint++, 0, {
+              el_type: 'drum',
+              params: {
+                pattern: drumPattern,
+                bars: drumBars,
+                intro: drumIntro,
+                on: drumOn
+              }
+            });
+            drumOffAfterIntro = false;
+          }
+        }
+      }
+    }
+    if (voices.length > 0 && voices[0].length > 0) {
+      voices[0][0].pickupLength = abctune.getPickupLength();
+    }
+    return voices;
+  };
+  function numNotesToDecoration(voice, start, decoration) {
+    var counter = 0;
+    for (var i = start + 1; i < voice.length; i++) {
+      if (voice[i].el_type === "note") counter++;
+      if (voice[i].decoration && voice[i].decoration.indexOf(decoration) >= 0) return counter;
+    }
+    return counter;
+  }
+  function endingVolume(voice, start, volumeDecorations) {
+    var end = Math.min(voice.length, start + 3); // If we have a volume within a couple notes of the end then assume that is the destination.
+    for (var i = start; i < end; i++) {
+      if (voice[i].el_type === "note") {
+        if (voice[i].decoration) {
+          for (var j = 0; j < voice[i].decoration.length; j++) {
+            if (volumeDecorations.indexOf(voice[i].decoration[j]) >= 0) return voice[i].decoration[j];
+          }
+        }
+      }
+    }
+    return null;
+  }
+  function insertTempoChanges(voices, tempoChanges) {
+    if (!tempoChanges || tempoChanges.length === 0) return;
+    var changePositions = Object.keys(tempoChanges);
+    for (var i = 0; i < voices.length; i++) {
+      var voice = voices[i];
+      var lastTempo = tempoChanges['0'] ? tempoChanges['0'].qpm : 0; // Don't insert redundant changes. This happens normally when repeating from the beginning, but could happen anywhere that there is a tempo marking that is the same as the last one.
+      for (var j = 0; j < voice.length; j++) {
+        var el = voice[j];
+        if (el.el_type === "tempo") lastTempo = el.qpm;
+        if (changePositions.indexOf('' + el.timing) >= 0 && lastTempo !== tempoChanges['' + el.timing].qpm) {
+          lastTempo = tempoChanges['' + el.timing].qpm;
+          if (el.el_type === "tempo") {
+            el.qpm = tempoChanges['' + el.timing].qpm;
+            j++; // when there is a tempo element the next element has the same timing and we don't want it to match the second time.
+          } else {
+            //console.log("tempo position", i, j, el);
+            voices[i].splice(j, 0, {
+              el_type: "tempo",
+              qpm: tempoChanges['' + el.timing].qpm,
+              timing: el.timing
+            });
+            j += 2; // skip the element we just inserted.
+          }
+        }
+      }
+    }
+  }
+
+  function chordVoiceOffThisBar(voices) {
+    for (var i = 0; i < voices.length; i++) {
+      var voice = voices[i];
+      var j = voice.length - 1;
+      while (j >= 0 && voice[j].el_type !== 'bar') {
+        voice[j].noChordVoice = true;
+        j--;
+      }
+    }
+  }
+  function getTrackTitle(staff, voiceNumber) {
+    if (!staff || staff.length <= voiceNumber || !staff[voiceNumber].title) return undefined;
+    return staff[voiceNumber].title.join(" ");
+  }
+  function interpretTempo(element, beatLength, currentTempo) {
+    var duration = 1 / 4;
+    if (element.duration) {
+      duration = element.duration[0];
+    }
+    var bpm = currentTempo;
+    if (element.bpm) {
+      bpm = element.bpm;
+    }
+    // The tempo is defined with a beat length of "duration". If that isn't the natural beat length then there is a translation.
+    return duration * bpm / beatLength;
+  }
+  function interpretMeter(element) {
+    var meter;
+    switch (element.type) {
+      case "common_time":
+        meter = {
+          el_type: 'meter',
+          num: 4,
+          den: 4
+        };
+        measureLength = 4 / 4;
+        break;
+      case "cut_time":
+        meter = {
+          el_type: 'meter',
+          num: 2,
+          den: 2
+        };
+        measureLength = 2 / 2;
+        break;
+      case "specified":
+        // TODO-PER: only taking the first meter, so the complex meters are not handled.
+        var num = 0;
+        if (element.value && element.value.length > 0 && element.value[0].num.indexOf('+') > 0) {
+          var parts = element.value[0].num.split('+');
+          for (var i = 0; i < parts.length; i++) {
+            num += parseInt(parts[i], 10);
+          }
+        } else num = parseInt(element.value[0].num, 10);
+        meter = {
+          el_type: 'meter',
+          num: num,
+          den: element.value[0].den
+        };
+        measureLength = num / parseInt(element.value[0].den, 10);
+        break;
+      default:
+        // This should never happen.
+        meter = {
+          el_type: 'meter'
+        };
+        measureLength = 1;
+    }
+    if (!initialMeasureLength) initialMeasureLength = measureLength;
+    return meter;
+  }
+  function removeNaturals(accidentals) {
+    var acc = [];
+    for (var i = 0; i < accidentals.length; i++) {
+      if (accidentals[i].acc !== "natural") acc.push(accidentals[i]);
+    }
+    return acc;
+  }
+  function addKey(arr, key) {
+    var newKey;
+    if (key.root === 'HP') newKey = {
+      el_type: 'key',
+      accidentals: [{
+        acc: 'natural',
+        note: 'g'
+      }, {
+        acc: 'sharp',
+        note: 'f'
+      }, {
+        acc: 'sharp',
+        note: 'c'
+      }]
+    };else newKey = {
+      el_type: 'key',
+      accidentals: removeNaturals(key.accidentals)
+    };
+    addIfDifferent(arr, newKey);
+  }
+  function addMeter(arr, meter) {
+    var newMeter = interpretMeter(meter);
+    addIfDifferent(arr, newMeter);
+  }
+  function addIfDifferent(arr, item) {
+    for (var i = arr.length - 1; i >= 0; i--) {
+      if (arr[i].el_type === item.el_type) {
+        if (JSON.stringify(arr[i]) !== JSON.stringify(item)) arr.push(item);
+        return;
+      }
+    }
+    arr.push(item);
+  }
+})();
+module.exports = sequence;
+
+/***/ }),
+
+/***/ "./src/timing/chord-track.js":
+/*!***********************************!*\
+  !*** ./src/timing/chord-track.js ***!
+  \***********************************/
+/***/ (function(module) {
+
+//
+// The algorithm for chords is:
+// - The chords are done in a separate track.
+// - If there are notes before the first chord, then put that much silence to start the track.
+// - The pattern of chord expression depends on the meter, and how many chords are in a measure.
+// - There is a possibility that a measure will have an incorrect number of beats, if that is the case, then
+// start the pattern anew on the next measure number.
+// - If a chord root is not A-G, then ignore it as if the chord wasn't there at all.
+// - If a chord modification isn't in our supported list, change it to a major triad.
+//
+// - There is a standard pattern of boom-chick for each time sig, or it can be overridden.
+// - For any unrecognized meter, play the full chord on each beat.
+//
+//	- If there is a chord specified that is not on a beat, move it earlier to the previous beat, unless there is already a chord on that beat.
+//	- Otherwise, move it later, unless there is already a chord on that beat.
+// 	- Otherwise, ignore it. (TODO-PER: expand this as more support is added.)
+//
+// If there is any note in the melody that has a rhythm head, then assume the melody controls the rhythm, so there is no chord added for that entire measure.
+
+var ChordTrack = function ChordTrack(numVoices, chordsOff, midiOptions, meter) {
+  this.chordTrack = [];
+  this.chordTrackFinished = false;
+  this.chordChannel = numVoices; // first free channel for chords
+  this.currentChords = [];
+  this.lastChord;
+  this.chordLastBar;
+  this.chordsOff = !!chordsOff;
+  this.gChordTacet = this.chordsOff;
+  this.hasRhythmHead = false;
+  this.transpose = 0;
+  this.lastBarTime = 0;
+  this.meter = meter;
+  this.tempoChangeFactor = 1;
+
+  // MAE 17 Jun 2024 - To allow for bass and chord instrument octave shifts
+  this.bassInstrument = midiOptions.bassprog && midiOptions.bassprog.length >= 1 ? midiOptions.bassprog[0] : 0;
+  this.chordInstrument = midiOptions.chordprog && midiOptions.chordprog.length >= 1 ? midiOptions.chordprog[0] : 0;
+
+  // MAE For octave shifted bass and chords
+  this.bassOctaveShift = midiOptions.bassprog && midiOptions.bassprog.length === 2 ? midiOptions.bassprog[1] : 0;
+  this.chordOctaveShift = midiOptions.chordprog && midiOptions.chordprog.length === 2 ? midiOptions.chordprog[1] : 0;
+  this.boomVolume = midiOptions.bassvol && midiOptions.bassvol.length === 1 ? midiOptions.bassvol[0] : 64;
+  this.chickVolume = midiOptions.chordvol && midiOptions.chordvol.length === 1 ? midiOptions.chordvol[0] : 48;
+
+  // This allows for an initial %%MIDI gchord with no string
+  if (midiOptions.gchord && midiOptions.gchord.length > 0) {
+    this.overridePattern = parseGChord(midiOptions.gchord[0]);
+  } else {
+    this.overridePattern = undefined;
+  }
+};
+ChordTrack.prototype.setMeter = function (meter) {
+  this.meter = meter;
+};
+ChordTrack.prototype.setTempoChangeFactor = function (tempoChangeFactor) {
+  this.tempoChangeFactor = tempoChangeFactor;
+};
+ChordTrack.prototype.setLastBarTime = function (lastBarTime) {
+  this.lastBarTime = lastBarTime;
+};
+ChordTrack.prototype.setTranspose = function (transpose) {
+  this.transpose = transpose;
+};
+ChordTrack.prototype.setRhythmHead = function (isRhythmHead, elem) {
+  this.hasRhythmHead = isRhythmHead;
+  var ePitches = [];
+  if (isRhythmHead) {
+    if (this.lastChord && this.lastChord.chick) {
+      for (var i2 = 0; i2 < this.lastChord.chick.length; i2++) {
+        var note2 = Object.assign({}, elem.pitches[0]);
+        note2.actualPitch = this.lastChord.chick[i2];
+        ePitches.push(note2);
+      }
+    }
+  }
+  return ePitches;
+};
+ChordTrack.prototype.barEnd = function (element) {
+  if (this.chordTrack.length > 0 && !this.chordTrackFinished) {
+    this.resolveChords(this.lastBarTime, timeToRealTime(element.time));
+    this.currentChords = [];
+  }
+  this.chordLastBar = this.lastChord;
+};
+ChordTrack.prototype.gChordOn = function (element) {
+  if (!this.chordsOff) this.gChordTacet = element.tacet;
+};
+ChordTrack.prototype.paramChange = function (element) {
+  switch (element.el_type) {
+    case "gchord":
+      // Skips gchord elements that don't have pattern strings
+      if (element.param && element.param.length > 0) {
+        this.overridePattern = parseGChord(element.param);
+
+        // Generate a default duration scale based on the pattern
+        //this.gchordduration = generateDefaultDurationScale(element.param);
+      } else this.overridePattern = undefined;
+      break;
+    case "bassprog":
+      this.bassInstrument = element.value;
+      if (element.octaveShift != undefined && element.octaveShift != null) {
+        this.bassOctaveShift = element.octaveShift;
+      } else {
+        this.bassOctaveShift = 0;
+      }
+      break;
+    case "chordprog":
+      this.chordInstrument = element.value;
+      if (element.octaveShift != undefined && element.octaveShift != null) {
+        this.chordOctaveShift = element.octaveShift;
+      } else {
+        this.chordOctaveShift = 0;
+      }
+      break;
+    case "bassvol":
+      this.boomVolume = element.param;
+      break;
+    case "chordvol":
+      this.chickVolume = element.param;
+      break;
+    default:
+      console.log("unhandled midi param", element);
+  }
+};
+ChordTrack.prototype.finish = function () {
+  if (!this.chordTrackEmpty())
+    // Don't do chords on more than one track, so turn off chord detection after we create it.
+    this.chordTrackFinished = true;
+};
+ChordTrack.prototype.addTrack = function (tracks) {
+  if (!this.chordTrackEmpty()) tracks.push(this.chordTrack);
+};
+ChordTrack.prototype.findChord = function (elem) {
+  if (this.gChordTacet) return 'break';
+
+  // TODO-PER: Just using the first chord if there are more than one.
+  if (this.chordTrackFinished || !elem.chord || elem.chord.length === 0) return null;
+
+  // Return the first annotation that is a regular chord: that is, it is in the default place or is a recognized "tacet" phrase.
+  for (var i = 0; i < elem.chord.length; i++) {
+    var ch = elem.chord[i];
+    if (ch.position === 'default') return ch.name;
+    if (this.breakSynonyms.indexOf(ch.name.toLowerCase()) >= 0) return 'break';
+  }
+  return null;
+};
+ChordTrack.prototype.interpretChord = function (name) {
+  // chords have the format:
+  // [root][acc][modifier][/][bass][acc]
+  // (The chord might be surrounded by parens. Just ignore them.)
+  // root must be present and must be from A-G.
+  // acc is optional and can be # or b
+  // The modifier can be a wide variety of things, like "maj7". As they are discovered, more are supported here.
+  // If there is a slash, then there is a bass note, which can be from A-G, with an optional acc.
+  // If the root is unrecognized, then "undefined" is returned and there is no chord.
+  // If the modifier is unrecognized, a major triad is returned.
+  // If the bass notes is unrecognized, it is ignored.
+  if (name.length === 0) return undefined;
+  if (name === 'break') return {
+    chick: []
+  };
+  var root = name.substring(0, 1);
+  if (root === '(') {
+    name = name.substring(1, name.length - 1);
+    if (name.length === 0) return undefined;
+    root = name.substring(0, 1);
+  }
+  var bass = this.basses[root];
+  if (!bass)
+    // If the bass note isn't listed, then this was an unknown root. Only A-G are accepted.
+    return undefined;
+  // Don't transpose the chords more than an octave.
+  var chordTranspose = this.transpose;
+  while (chordTranspose < -8) {
+    chordTranspose += 12;
+  }
+  while (chordTranspose > 8) {
+    chordTranspose -= 12;
+  }
+  bass += chordTranspose;
+
+  // MAE 31 Aug 2024 - For visual transpose backup range issue
+  // If transposed below A or above G, bring it back in the normal backup range
+  if (bass < 33) {
+    bass += 12;
+  } else if (bass > 44) {
+    bass -= 12;
+  }
+
+  // MAE 17 Jun 2024 - Supporting octave shifted bass and chords
+  var unshiftedBass = bass;
+  bass += this.bassOctaveShift * 12;
+  var bass2 = bass - 5; // The alternating bass is a 4th below
+  var chick;
+  if (name.length === 1) chick = this.chordNotes(bass, '');
+  var remaining = name.substring(1);
+  var acc = remaining.substring(0, 1);
+  if (acc === 'b' || acc === '♭') {
+    unshiftedBass--;
+    bass--;
+    bass2--;
+    remaining = remaining.substring(1);
+  } else if (acc === '#' || acc === '♯') {
+    unshiftedBass++;
+    bass++;
+    bass2++;
+    remaining = remaining.substring(1);
+  }
+  var arr = remaining.split('/');
+  chick = this.chordNotes(unshiftedBass, arr[0]);
+  // If the 5th is altered then the bass is altered. Normally the bass is 7 from the root, so adjust if it isn't.
+  if (chick.length >= 3) {
+    var fifth = chick[2] - chick[0];
+    bass2 = bass2 + fifth - 7;
+  }
+  if (arr.length === 2) {
+    var explicitBass = this.basses[arr[1].substring(0, 1)];
+    if (explicitBass) {
+      var bassAcc = arr[1].substring(1);
+      var bassShift = {
+        '#': 1,
+        '♯': 1,
+        'b': -1,
+        '♭': -1
+      }[bassAcc] || 0;
+      bass = this.basses[arr[1].substring(0, 1)] + bassShift + chordTranspose;
+
+      // MAE 22 May 2024 - Supporting octave shifted bass and chords
+      bass += this.bassOctaveShift * 12;
+      bass2 = bass;
+    }
+  }
+  return {
+    boom: bass,
+    boom2: bass2,
+    chick: chick
+  };
+};
+ChordTrack.prototype.chordNotes = function (bass, modifier) {
+  // accept either chord spelling
+  modifier = modifier.replace(/♭/g, 'b').replace(/♯/g, '#');
+  var intervals = chordIntervals[modifier];
+  if (!intervals) {
+    // If the chord isn't in our list, we can at least guess
+    // whether it is major or minor.
+    if (modifier.slice(0, 2).toLowerCase() === 'ma' || modifier[0] === 'M') intervals = chordIntervals.M;else if (modifier[0] === 'm' || modifier[0] === '-') intervals = chordIntervals.m;else intervals = chordIntervals.M;
+  }
+  bass += 12; // the chord is an octave above the bass note.
+
+  // MAE 22 May 2024 - For chick octave shift
+  bass += this.chordOctaveShift * 12;
+  var notes = [];
+  for (var i = 0; i < intervals.length; i++) {
+    notes.push(bass + intervals[i]);
+  }
+  return notes;
+};
+ChordTrack.prototype.writeNote = function (note, beatLength, volume, beat, noteLength, instrument) {
+  // undefined means there is a stop time.
+  if (note !== undefined) this.chordTrack.push({
+    cmd: 'note',
+    pitch: note,
+    volume: volume,
+    start: this.lastBarTime + beat * durationRounded(beatLength, this.tempoChangeFactor),
+    duration: durationRounded(noteLength, this.tempoChangeFactor),
+    gap: 0,
+    instrument: instrument
+  });
+};
+ChordTrack.prototype.chordTrackEmpty = function () {
+  var isEmpty = true;
+  for (var i = 0; i < this.chordTrack.length && isEmpty; i++) {
+    if (this.chordTrack[i].cmd === 'note') isEmpty = false;
+  }
+  return isEmpty;
+};
+ChordTrack.prototype.resolveChords = function (startTime, endTime) {
+  // If there is a rhythm head anywhere in the measure then don't add a separate rhythm track
+  if (this.hasRhythmHead) return;
+  var num = this.meter.num;
+  var den = this.meter.den;
+  var beatLength = 1 / den;
+  var noteLength = beatLength / 2;
+  var thisMeasureLength = parseInt(num, 10) / parseInt(den, 10);
+  var portionOfAMeasure = thisMeasureLength - (endTime - startTime) / this.tempoChangeFactor;
+  if (Math.abs(portionOfAMeasure) < 0.00001) portionOfAMeasure = 0;
+
+  // there wasn't a new chord this measure, so use the last chord declared.
+  // also the case where there is a chord declared in the measure, but not on its first beat.
+  if (this.currentChords.length === 0 || this.currentChords[0].beat !== 0) {
+    this.currentChords.unshift({
+      beat: 0,
+      chord: this.chordLastBar
+    });
+  }
+
+  //console.log(this.currentChords)
+  var currentChordsExpanded = expandCurrentChords(this.currentChords, 8 * num / den, beatLength);
+  //console.log(currentChordsExpanded)
+  var thisPattern = this.overridePattern ? this.overridePattern : this.rhythmPatterns[num + '/' + den];
+  if (portionOfAMeasure) {
+    thisPattern = [];
+    var beatsPresent = (endTime - startTime) / this.tempoChangeFactor * 8;
+    for (var p = 0; p < beatsPresent / 2; p += 2) {
+      thisPattern.push("chick");
+      thisPattern.push("");
+    }
+  }
+  if (!thisPattern) {
+    thisPattern = [];
+    for (var p = 0; p < 8 * num / den / 2; p++) {
+      thisPattern.push('chick');
+      thisPattern.push("");
+    }
+  }
+  var firstBoom = true;
+  // If the pattern is overridden, it might be longer than the length of a measure. If so, then ignore the rest of it
+  var minLength = Math.min(thisPattern.length, currentChordsExpanded.length);
+  for (var p = 0; p < minLength; p++) {
+    if (p > 0 && currentChordsExpanded[p - 1] && currentChordsExpanded[p] && currentChordsExpanded[p - 1].boom !== currentChordsExpanded[p].boom) firstBoom = true;
+    var type = thisPattern[p];
+    var isBoom = type.indexOf('boom') >= 0;
+    // If we changed chords at a time when we're not expecting a bass note, then add an extra bass note in if the first thing in the pattern is a bass note.
+    var newBass = !isBoom && p !== 0 && thisPattern[0].indexOf('boom') >= 0 && (!currentChordsExpanded[p - 1] || currentChordsExpanded[p - 1].boom !== currentChordsExpanded[p].boom);
+    var pitches = resolvePitch(currentChordsExpanded[p], type, firstBoom, newBass);
+    if (isBoom) firstBoom = false;
+    for (var oo = 0; oo < pitches.length; oo++) {
+      this.writeNote(pitches[oo], 0.125, isBoom || newBass ? this.boomVolume : this.chickVolume, p, noteLength, isBoom || newBass ? this.bassInstrument : this.chordInstrument);
+      if (newBass) newBass = false;else isBoom = false; // only the first note in a chord is a bass note. This handles the case where bass and chord are played at the same time.
+    }
+  }
+
+  return;
+};
+ChordTrack.prototype.processChord = function (elem) {
+  if (this.chordTrackFinished) return;
+  var chord = this.findChord(elem);
+  if (chord) {
+    var c = this.interpretChord(chord);
+    // If this isn't a recognized chord, just completely ignore it.
+    if (c) {
+      // If we ever have a chord in this voice, then we add the chord track.
+      // However, if there are chords on more than one voice, then just use the first voice.
+      if (this.chordTrack.length === 0) {
+        this.chordTrack.push({
+          cmd: 'program',
+          channel: this.chordChannel,
+          instrument: this.chordInstrument
+        });
+      }
+      this.lastChord = c;
+      var barBeat = calcBeat(this.lastBarTime, timeToRealTime(elem.time));
+      this.currentChords.push({
+        chord: this.lastChord,
+        beat: barBeat,
+        start: timeToRealTime(elem.time)
+      });
+    }
+  }
+};
+function resolvePitch(currentChord, type, firstBoom, newBass) {
+  var ret = [];
+  if (!currentChord) return ret;
+  if (type.indexOf('boom') >= 0) ret.push(firstBoom ? currentChord.boom : currentChord.boom2);else if (newBass) ret.push(currentChord.boom);
+  var numChordNotes = currentChord.chick.length;
+  if (type.indexOf('chick') >= 0) {
+    for (var i = 0; i < numChordNotes; i++) {
+      ret.push(currentChord.chick[i]);
+    }
+  }
+  switch (type) {
+    case 'DO':
+      ret.push(currentChord.chick[0]);
+      break;
+    case 'MI':
+      ret.push(currentChord.chick[1]);
+      break;
+    case 'SOL':
+      ret.push(extractNote(currentChord, 2));
+      break;
+    case 'TI':
+      ret.push(extractNote(currentChord, 3));
+      break;
+    case 'TOP':
+      ret.push(extractNote(currentChord, 4));
+      break;
+    case 'do':
+      ret.push(currentChord.chick[0] + 12);
+      break;
+    case 'mi':
+      ret.push(currentChord.chick[1] + 12);
+      break;
+    case 'sol':
+      ret.push(extractNote(currentChord, 2) + 12);
+      break;
+    case 'ti':
+      ret.push(extractNote(currentChord, 3) + 12);
+      break;
+    case 'top':
+      ret.push(extractNote(currentChord, 4) + 12);
+      break;
+  }
+  return ret;
+}
+function extractNote(chord, index) {
+  // This creates an arpeggio note no matter how many notes are in the chord - if it runs out of notes it continues in the next octave
+  var octave = Math.floor(index / chord.chick.length);
+  var note = chord.chick[index % chord.chick.length];
+  //console.log(chord.chick, {index, octave, note, index % chord.chick.length)
+  return note + octave * 12;
+}
+function parseGChord(gchord) {
+  // TODO-PER: The spec is more complicated than this but for now this will not try to do anything with error cases like the wrong number of beats.
+  var pattern = [];
+  for (var i = 0; i < gchord.length; i++) {
+    var ch = gchord[i];
+    switch (ch) {
+      case 'z':
+        pattern.push('');
+        break;
+      case '2':
+        pattern.push('');
+        break;
+      // TODO-PER: This should extend the last note, but that's a small effect
+      case 'c':
+        pattern.push('chick');
+        break;
+      case 'b':
+        pattern.push('boom&chick');
+        break;
+      case 'f':
+        pattern.push('boom');
+        break;
+      case 'G':
+        pattern.push('DO');
+        break;
+      case 'H':
+        pattern.push('MI');
+        break;
+      case 'I':
+        pattern.push('SOL');
+        break;
+      case 'J':
+        pattern.push('TI');
+        break;
+      case 'K':
+        pattern.push('TOP');
+        break;
+      case 'g':
+        pattern.push('do');
+        break;
+      case 'h':
+        pattern.push('mi');
+        break;
+      case 'i':
+        pattern.push('sol');
+        break;
+      case 'j':
+        pattern.push('ti');
+        break;
+      case 'k':
+        pattern.push('top');
+        break;
+    }
+  }
+  return pattern;
+}
+
+// This returns an array that has a chord for each 1/8th note position in the current measure
+function expandCurrentChords(currentChords, num8thNotes, beatLength) {
+  beatLength = beatLength * 8; // this is expressed as a fraction, so that 0.25 is a quarter notes. We want it to be the number of 8th notes
+  var chords = [];
+  if (currentChords.length === 0) return chords;
+  var currentChord = currentChords[0].chord;
+  for (var i = 1; i < currentChords.length; i++) {
+    var current = currentChords[i];
+    while (chords.length < current.beat) {
+      chords.push(currentChord);
+    }
+    currentChord = current.chord;
+  }
+  while (chords.length < num8thNotes) {
+    chords.push(currentChord);
+  }
+  return chords;
+}
+function calcBeat(measureStart, currTime) {
+  var distanceFromStart = currTime - measureStart;
+  return distanceFromStart * 8;
+}
+ChordTrack.prototype.breakSynonyms = ['break', '(break)', 'no chord', 'n.c.', 'tacet'];
+ChordTrack.prototype.basses = {
+  'A': 33,
+  'B': 35,
+  'C': 36,
+  'D': 38,
+  'E': 40,
+  'F': 41,
+  'G': 43
+};
+var chordIntervals = {
+  // unusual chords
+  "-addb2": [0, 1, 3, 7],
+  "maddb2": [0, 1, 3, 7],
+  "addb2": [0, 1, 4, 7],
+  "susb2": [0, 1, 7],
+  "-add2": [0, 2, 3, 7],
+  "madd2": [0, 2, 3, 7],
+  "add2": [0, 2, 4, 7],
+  "sus2": [0, 2, 7],
+  "-7sus2": [0, 2, 7, 10],
+  "7sus2": [0, 2, 7, 10],
+  "m7sus2": [0, 2, 7, 10],
+  "min7sus2": [0, 2, 7, 10],
+  "7sus2/9": [0, 2, 7, 10, 14],
+  "add#2": [0, 3, 4, 7],
+  "-add4": [0, 3, 5, 7],
+  "madd4": [0, 3, 5, 7],
+  // diminished chords
+  "dim": [0, 3, 6],
+  "m(b5)": [0, 3, 6],
+  "°": [0, 3, 6],
+  "˚": [0, 3, 6],
+  "-add#4": [0, 3, 6, 7],
+  "madd#4": [0, 3, 6, 7],
+  "dim7": [0, 3, 6, 9],
+  "°7": [0, 3, 6, 9],
+  "˚7": [0, 3, 6, 9],
+  "-7(b5)": [0, 3, 6, 10],
+  "-7b5": [0, 3, 6, 10],
+  "m7(b5)": [0, 3, 6, 10],
+  "m7b5": [0, 3, 6, 10],
+  "ø": [0, 3, 6, 10],
+  "ø7": [0, 3, 6, 10],
+  // minor chords
+  "-": [0, 3, 7],
+  "m": [0, 3, 7],
+  "-(b6)": [0, 3, 7, 8],
+  "-b6": [0, 3, 7, 8],
+  "m(b6)": [0, 3, 7, 8],
+  "mb6": [0, 3, 7, 8],
+  "-6": [0, 3, 7, 9],
+  "m6": [0, 3, 7, 9],
+  "-6(9)": [0, 3, 7, 9, 14],
+  "-6/9": [0, 3, 7, 9, 14],
+  "-69": [0, 3, 7, 9, 14],
+  "m6(9)": [0, 3, 7, 9, 14],
+  "m6/9": [0, 3, 7, 9, 14],
+  "m69": [0, 3, 7, 9, 14],
+  "-7": [0, 3, 7, 10],
+  "m7": [0, 3, 7, 10],
+  "-7(b9)": [0, 3, 7, 10, 13],
+  "-7b9": [0, 3, 7, 10, 13],
+  "-7(9)": [0, 3, 7, 10, 14],
+  "-7/9": [0, 3, 7, 10, 14],
+  "-9": [0, 3, 7, 10, 14],
+  "m7(9)": [0, 3, 7, 10, 14],
+  "m7/9": [0, 3, 7, 10, 14],
+  "m9": [0, 3, 7, 10, 14],
+  "-7(9,11)": [0, 3, 7, 10, 14, 17],
+  "-7/9/11": [0, 3, 7, 10, 14, 17],
+  "m7(9,11)": [0, 3, 7, 10, 14, 17],
+  "m7/9/11": [0, 3, 7, 10, 14, 17],
+  "-13": [0, 3, 7, 10, 14, 17, 21],
+  "-7(9,11,13)": [0, 3, 7, 10, 14, 17, 21],
+  "-7/9/11/13": [0, 3, 7, 10, 14, 17, 21],
+  "m13": [0, 3, 7, 10, 14, 17, 21],
+  "m7(9,11,13)": [0, 3, 7, 10, 14, 17, 21],
+  "m7/9/11/13": [0, 3, 7, 10, 14, 17, 21],
+  "-7(9,13)": [0, 3, 7, 10, 14, 21],
+  "-7/9/13": [0, 3, 7, 10, 14, 21],
+  "m7(9,13)": [0, 3, 7, 10, 14, 21],
+  "m7/9/13": [0, 3, 7, 10, 14, 21],
+  "-7(11)": [0, 3, 7, 10, 17],
+  "-7/11": [0, 3, 7, 10, 17],
+  "m7(11)": [0, 3, 7, 10, 17],
+  "m7/11": [0, 3, 7, 10, 17],
+  "-7(11,13)": [0, 3, 7, 10, 17, 21],
+  "-7/11/13": [0, 3, 7, 10, 17, 21],
+  "m7(11,13)": [0, 3, 7, 10, 17, 21],
+  "m7/11/13": [0, 3, 7, 10, 17, 21],
+  "-(maj7)": [0, 3, 7, 11],
+  "-7M": [0, 3, 7, 11],
+  "-maj7": [0, 3, 7, 11],
+  "-∆7": [0, 3, 7, 11],
+  "m(maj7)": [0, 3, 7, 11],
+  "mM7": [0, 3, 7, 11],
+  "min(maj7)": [0, 3, 7, 11],
+  "-9+7": [0, 3, 7, 11, 13],
+  "-(maj9)": [0, 3, 7, 11, 14],
+  "-7M(9)": [0, 3, 7, 11, 14],
+  "-maj9": [0, 3, 7, 11, 14],
+  "-∆9": [0, 3, 7, 11, 14],
+  "m(maj9)": [0, 3, 7, 11, 14],
+  "mM9": [0, 3, 7, 11, 14],
+  "min(maj9)": [0, 3, 7, 11, 14],
+  "-11": [0, 3, 7, 11, 14, 17],
+  "m11": [0, 3, 7, 11, 14, 17],
+  "-addb9": [0, 3, 7, 13],
+  "maddb9": [0, 3, 7, 13],
+  "-add9": [0, 3, 7, 14],
+  "madd9": [0, 3, 7, 14],
+  "-add11": [0, 3, 7, 17],
+  "madd11": [0, 3, 7, 17],
+  "-add#11": [0, 3, 7, 18],
+  "madd#11": [0, 3, 7, 18],
+  // altered minor chords
+  "-#5": [0, 3, 8],
+  "-(#5)": [0, 3, 8],
+  "m#5": [0, 3, 8],
+  "m(#5)": [0, 3, 8],
+  "-7#5": [0, 3, 8, 10],
+  "-7(#5)": [0, 3, 8, 10],
+  "dim7(b13)": [0, 3, 9, 20],
+  "°7(b13)": [0, 3, 9, 20],
+  "˚7(b13)": [0, 3, 9, 20],
+  // altered major chords
+  "add4": [0, 4, 5, 7],
+  "maj(b5)": [0, 4, 6],
+  "majb5": [0, 4, 6],
+  "add#4": [0, 4, 6, 7],
+  "7(b5)": [0, 4, 6, 10],
+  "7b5": [0, 4, 6, 10],
+  "7(b5,b9)": [0, 4, 6, 10, 13],
+  "7(b9,b5)": [0, 4, 6, 10, 13],
+  "7b5(b9)": [0, 4, 6, 10, 13],
+  "7b9,b5": [0, 4, 6, 10, 13],
+  "7b9b5": [0, 4, 6, 10, 13],
+  "7(b5,b9,b13)": [0, 4, 6, 10, 13, 20],
+  "7/b5/b9/b13": [0, 4, 6, 10, 13, 20],
+  "7b5/b9/b13": [0, 4, 6, 10, 13, 20],
+  "7(b5,b9,13)": [0, 4, 6, 10, 13, 21],
+  "7/b5/b9/13": [0, 4, 6, 10, 13, 21],
+  "7b5/b9/13": [0, 4, 6, 10, 13, 21],
+  "7(9,b5)": [0, 4, 6, 10, 14],
+  "7(b5,9)": [0, 4, 6, 10, 14],
+  "7b5(9)": [0, 4, 6, 10, 14],
+  "9b5": [0, 4, 6, 10, 14],
+  "13(b5)": [0, 4, 6, 10, 14, 21],
+  "13b5": [0, 4, 6, 10, 14, 21],
+  "7(b5,9,13)": [0, 4, 6, 10, 14, 21],
+  "7/b5/9/13": [0, 4, 6, 10, 14, 21],
+  "7b5/9/13": [0, 4, 6, 10, 14, 21],
+  "7#9b5": [0, 4, 6, 10, 15],
+  "7(#9,b5)": [0, 4, 6, 10, 15],
+  "7(b5,#9)": [0, 4, 6, 10, 15],
+  "7b5(#9)": [0, 4, 6, 10, 15],
+  "7(b5,#9,b13)": [0, 4, 6, 10, 15, 20],
+  "7/b5/#9/b13": [0, 4, 6, 10, 15, 20],
+  "7b5/#9/b13": [0, 4, 6, 10, 15, 20],
+  "7(b5,#9,13)": [0, 4, 6, 10, 15, 21],
+  "7/b5/#9/13": [0, 4, 6, 10, 15, 21],
+  "7b5/#9/13": [0, 4, 6, 10, 15, 21],
+  "7(b5,b13)": [0, 4, 6, 10, 20],
+  "7/b5/b13": [0, 4, 6, 10, 20],
+  "7b5/b13": [0, 4, 6, 10, 20],
+  "7(b5,13)": [0, 4, 6, 10, 21],
+  "7/b5/13": [0, 4, 6, 10, 21],
+  "7b5(13)": [0, 4, 6, 10, 21],
+  "7b5/13": [0, 4, 6, 10, 21],
+  "7M(b5)": [0, 4, 6, 11],
+  "maj7(b5)": [0, 4, 6, 11],
+  "maj7b5": [0, 4, 6, 11],
+  "7M(b5,9)": [0, 4, 6, 11, 14],
+  "maj7(b5,9)": [0, 4, 6, 11, 14],
+  "maj7b5/9": [0, 4, 6, 11, 14],
+  "7M(b5,9,13)": [0, 4, 6, 11, 14, 21],
+  "maj7(b5,9,13)": [0, 4, 6, 11, 14, 21],
+  "maj7b5/9/13": [0, 4, 6, 11, 14, 21],
+  "7M(b5,13)": [0, 4, 6, 11, 21],
+  "maj7(b5,13)": [0, 4, 6, 11, 21],
+  "maj7b5/13": [0, 4, 6, 11, 21],
+  // major chords
+  "M": [0, 4, 7],
+  "Δ": [0, 4, 7],
+  "∆": [0, 4, 7],
+  "6": [0, 4, 7, 9],
+  "6(9)": [0, 4, 7, 9, 14],
+  "6/9": [0, 4, 7, 9, 14],
+  "69": [0, 4, 7, 9, 14],
+  "6add9": [0, 4, 7, 9, 14],
+  "6(9,11)": [0, 4, 7, 9, 14, 17],
+  "6/9/11": [0, 4, 7, 9, 14, 17],
+  "6911": [0, 4, 7, 9, 14, 17],
+  "6(9,#11)": [0, 4, 7, 9, 14, 18],
+  "6/9/#11": [0, 4, 7, 9, 14, 18],
+  "69#11": [0, 4, 7, 9, 14, 18],
+  "6(11)": [0, 4, 7, 9, 17],
+  "6/11": [0, 4, 7, 9, 17],
+  "611": [0, 4, 7, 9, 17],
+  "6#11": [0, 4, 7, 9, 18],
+  "6(#11)": [0, 4, 7, 9, 18],
+  "6/#11": [0, 4, 7, 9, 18],
+  "7": [0, 4, 7, 10],
+  "7(b9)": [0, 4, 7, 10, 13],
+  "7b9": [0, 4, 7, 10, 13],
+  "7(9)": [0, 4, 7, 10, 14],
+  "7/9": [0, 4, 7, 10, 14],
+  "9": [0, 4, 7, 10, 14],
+  "7(9,11)": [0, 4, 7, 10, 14, 17],
+  "7/9/11": [0, 4, 7, 10, 14, 17],
+  "7(9,11,13)": [0, 4, 7, 10, 14, 17, 21],
+  "7/9/11/13": [0, 4, 7, 10, 14, 17, 21],
+  "7#11": [0, 4, 7, 10, 14, 18],
+  "7(#11)": [0, 4, 7, 10, 14, 18],
+  "9#11": [0, 4, 7, 10, 14, 18],
+  "9(#11)": [0, 4, 7, 10, 14, 18],
+  "(13)": [0, 4, 7, 10, 14, 21],
+  "13": [0, 4, 7, 10, 14, 21],
+  "7(9,13)": [0, 4, 7, 10, 14, 21],
+  "7/9/13": [0, 4, 7, 10, 14, 21],
+  "9/13": [0, 4, 7, 10, 14, 21],
+  "7#9": [0, 4, 7, 10, 15],
+  "7(#9)": [0, 4, 7, 10, 15],
+  "7(#9,b13)": [0, 4, 7, 10, 15, 20],
+  "7(11)": [0, 4, 7, 10, 17],
+  "7/11": [0, 4, 7, 10, 17],
+  "7(11,13)": [0, 4, 7, 10, 17, 21],
+  "7/11/13": [0, 4, 7, 10, 17, 21],
+  "13#11": [0, 4, 7, 10, 18, 21],
+  "13(#11)": [0, 4, 7, 10, 18, 21],
+  "7(b13)": [0, 4, 7, 10, 20],
+  "7b13": [0, 4, 7, 10, 20],
+  "7(13)": [0, 4, 7, 10, 21],
+  "7/13": [0, 4, 7, 10, 21],
+  "7M": [0, 4, 7, 11],
+  "maj7": [0, 4, 7, 11],
+  "Δ7": [0, 4, 7, 11],
+  "∆7": [0, 4, 7, 11],
+  "7M(9)": [0, 4, 7, 11, 14],
+  "7M/9": [0, 4, 7, 11, 14],
+  "maj7(9)": [0, 4, 7, 11, 14],
+  "maj7/9": [0, 4, 7, 11, 14],
+  "maj9": [0, 4, 7, 11, 14],
+  "Δ9": [0, 4, 7, 11, 14],
+  "∆9": [0, 4, 7, 11, 14],
+  "7M(9,11)": [0, 4, 7, 11, 14, 17],
+  "7M/9/11": [0, 4, 7, 11, 14, 17],
+  "maj11": [0, 4, 7, 11, 14, 17],
+  "maj7(9,11)": [0, 4, 7, 11, 14, 17],
+  "maj7/9/11": [0, 4, 7, 11, 14, 17],
+  "Δ11": [0, 4, 7, 11, 14, 17],
+  "∆11": [0, 4, 7, 11, 14, 17],
+  "7M(9,11,13)": [0, 4, 7, 11, 14, 17, 21],
+  "7M/9/11/13": [0, 4, 7, 11, 14, 17, 21],
+  "maj13": [0, 4, 7, 11, 14, 17, 21],
+  "maj7(9,11,13)": [0, 4, 7, 11, 14, 17, 21],
+  "maj7/9/11/13": [0, 4, 7, 11, 14, 17, 21],
+  "Δ11(13)": [0, 4, 7, 11, 14, 17, 21],
+  "Δ13": [0, 4, 7, 11, 14, 17, 21],
+  "∆11(13)": [0, 4, 7, 11, 14, 17, 21],
+  "7M(9,#11)": [0, 4, 7, 11, 14, 18],
+  "7M/9/#11": [0, 4, 7, 11, 14, 18],
+  "maj7(9,#11)": [0, 4, 7, 11, 14, 18],
+  "maj7/9/#11": [0, 4, 7, 11, 14, 18],
+  "maj9#11": [0, 4, 7, 11, 14, 18],
+  "maj9(#11)": [0, 4, 7, 11, 14, 18],
+  "maj9/#11": [0, 4, 7, 11, 14, 18],
+  "Δ9(#11)": [0, 4, 7, 11, 14, 18],
+  "7M(9,#11,13)": [0, 4, 7, 11, 14, 18, 21],
+  "7M/9/#11/13": [0, 4, 7, 11, 14, 18, 21],
+  "maj13#11": [0, 4, 7, 11, 14, 18, 21],
+  "maj13(#11)": [0, 4, 7, 11, 14, 18, 21],
+  "maj13/#11": [0, 4, 7, 11, 14, 18, 21],
+  "Δ13(#11)": [0, 4, 7, 11, 14, 18, 21],
+  "∆13(#11)": [0, 4, 7, 11, 14, 18, 21],
+  "7M(9,13)": [0, 4, 7, 11, 14, 21],
+  "7M/9/13": [0, 4, 7, 11, 14, 21],
+  "maj7(9,13)": [0, 4, 7, 11, 14, 21],
+  "maj7/9/13": [0, 4, 7, 11, 14, 21],
+  "maj9(13)": [0, 4, 7, 11, 14, 21],
+  "Δ9(13)": [0, 4, 7, 11, 14, 21],
+  "∆9(13)": [0, 4, 7, 11, 14, 21],
+  "7M(11)": [0, 4, 7, 11, 17],
+  "7M/11": [0, 4, 7, 11, 17],
+  "maj7(11)": [0, 4, 7, 11, 17],
+  "maj7/11": [0, 4, 7, 11, 17],
+  "Δ7(11)": [0, 4, 7, 11, 17],
+  "∆7(11)": [0, 4, 7, 11, 17],
+  "7M(#11)": [0, 4, 7, 11, 18],
+  "7M/#11": [0, 4, 7, 11, 18],
+  "maj7(#11)": [0, 4, 7, 11, 18],
+  "maj7/#11": [0, 4, 7, 11, 18],
+  "Δ7(#11)": [0, 4, 7, 11, 18],
+  "∆7(#11)": [0, 4, 7, 11, 18],
+  "7M(13)": [0, 4, 7, 11, 21],
+  "7M/13": [0, 4, 7, 11, 21],
+  "maj7(13)": [0, 4, 7, 11, 21],
+  "maj7/13": [0, 4, 7, 11, 21],
+  "Δ7(13)": [0, 4, 7, 11, 21],
+  "∆7(13)": [0, 4, 7, 11, 21],
+  "addb9": [0, 4, 7, 13],
+  "add9": [0, 4, 7, 14],
+  "add#9": [0, 4, 7, 15],
+  "add11": [0, 4, 7, 17],
+  "add#11": [0, 4, 7, 18],
+  // augmented chords
+  "+": [0, 4, 8],
+  "aug": [0, 4, 8],
+  "+7": [0, 4, 8, 10],
+  "7#5": [0, 4, 8, 10],
+  "7(#5)": [0, 4, 8, 10],
+  "7+5": [0, 4, 8, 10],
+  "aug7": [0, 4, 8, 10],
+  "7(b9,#5)": [0, 4, 8, 10, 13],
+  "7b9#5": [0, 4, 8, 10, 13],
+  "9#5": [0, 4, 8, 10, 14],
+  "9(#5)": [0, 4, 8, 10, 14],
+  "9+5": [0, 4, 8, 10, 14],
+  "13#5": [0, 4, 8, 10, 14, 21],
+  "13(#5)": [0, 4, 8, 10, 14, 21],
+  "7M(#5)": [0, 4, 8, 11],
+  "maj7#5": [0, 4, 8, 11],
+  "maj7(#5)": [0, 4, 8, 11],
+  "7M(#5,9)": [0, 4, 8, 11, 14],
+  "maj7#5/9": [0, 4, 8, 11, 14],
+  "maj7(#5,9)": [0, 4, 8, 11, 14],
+  "maj7#5#11": [0, 4, 8, 11, 18],
+  "maj7(#5,#11)": [0, 4, 8, 11, 18],
+  // sus4 chords
+  "sus": [0, 5, 7],
+  "sus4": [0, 5, 7],
+  "-7sus4": [0, 5, 7, 10],
+  "7sus": [0, 5, 7, 10],
+  "7sus4": [0, 5, 7, 10],
+  "m7sus4": [0, 5, 7, 10],
+  "min7sus4": [0, 5, 7, 10],
+  "7sus(b9)": [0, 5, 7, 10, 13],
+  "7sus4(b9)": [0, 5, 7, 10, 13],
+  "-9sus4": [0, 5, 7, 10, 14],
+  "7sus4(9)": [0, 5, 7, 10, 14],
+  "7sus4/9": [0, 5, 7, 10, 14],
+  "9sus": [0, 5, 7, 10, 14],
+  "9sus4": [0, 5, 7, 10, 14],
+  "m9sus4": [0, 5, 7, 10, 14],
+  "min9sus4": [0, 5, 7, 10, 14],
+  "11sus4": [0, 5, 7, 10, 14, 17],
+  "13sus4": [0, 5, 7, 10, 14, 21],
+  "7sus(#9)": [0, 5, 7, 10, 15],
+  "7sus4(#9)": [0, 5, 7, 10, 15],
+  "7sus4(11)": [0, 5, 7, 10, 17],
+  "7sus4(13)": [0, 5, 7, 10, 21],
+  "7Msus": [0, 5, 7, 11],
+  "7Msus4": [0, 5, 7, 11],
+  "maj7sus": [0, 5, 7, 11],
+  "maj7sus4": [0, 5, 7, 11],
+  // power chords and unusual chords
+  "#4": [0, 6],
+  "b5": [0, 6],
+  "sus#4": [0, 6, 7],
+  "7Msus#4": [0, 6, 11],
+  "maj7sus#4": [0, 6, 11],
+  "5": [0, 7],
+  "11": [0, 7, 10, 14, 17],
+  "5(8)": [0, 7, 12],
+  "5add8": [0, 7, 12],
+  "5(9)": [0, 7, 14],
+  "5add9": [0, 7, 14],
+  "#5": [0, 8],
+  "b6": [0, 8]
+};
+ChordTrack.prototype.rhythmPatterns = {
+  "2/2": ['boom', '', '', '', 'chick', '', '', ''],
+  "3/2": ['boom', '', '', '', 'chick', '', '', '', 'chick', '', '', ''],
+  "4/2": ['boom', '', '', '', 'chick', '', '', '', 'boom', '', '', '', 'chick', '', '', ''],
+  "2/4": ['boom', '', 'chick', ''],
+  "3/4": ['boom', '', 'chick', '', 'chick', ''],
+  "4/4": ['boom', '', 'chick', '', 'boom', '', 'chick', ''],
+  "5/4": ['boom', '', 'chick', '', 'chick', '', 'boom', '', 'chick', ''],
+  "6/4": ['boom', '', 'chick', '', 'boom', '', 'chick', '', 'boom', '', 'chick', ''],
+  "3/8": ['boom', '', 'chick'],
+  "5/8": ['boom', 'chick', 'chick', 'boom', 'chick'],
+  "6/8": ['boom', '', 'chick', 'boom', '', 'chick'],
+  "7/8": ['boom', 'chick', 'chick', 'boom', 'chick', 'boom', 'chick'],
+  "9/8": ['boom', '', 'chick', 'boom', '', 'chick', 'boom', '', 'chick'],
+  "10/8": ['boom', 'chick', 'chick', 'boom', 'chick', 'chick', 'boom', 'chick', 'boom', 'chick'],
+  "11/8": ['boom', 'chick', 'chick', 'boom', 'chick', 'chick', 'boom', 'chick', 'boom', 'chick', 'chick'],
+  "12/8": ['boom', '', 'chick', 'boom', '', 'chick', 'boom', '', 'chick', 'boom', '', 'chick']
+};
+
+// TODO-PER: these are repeated in flattener. Can it be shared?
+
+function timeToRealTime(time) {
+  return time / 1000000;
+}
+function durationRounded(duration, tempoChangeFactor) {
+  return Math.round(duration * tempoChangeFactor * 1000000) / 1000000;
+}
+module.exports = ChordTrack;
+
+/***/ }),
+
+/***/ "./src/timing/repeats.js":
+/*!*******************************!*\
+  !*** ./src/timing/repeats.js ***!
+  \*******************************/
+/***/ (function(module, __unused_webpack_exports, __webpack_require__) {
+
+var parseCommon = __webpack_require__(/*! ../parse/abc_common */ "./src/parse/abc_common.js");
+function Repeats(voice) {
+  this.sections = [{
+    type: 'startRepeat',
+    index: -1
+  }];
+  this.addBar = function (elem) {
+    // Record the "interesting" parts for analysis at the end.
+    var thisIndex = voice.length - 1;
+    var isStartRepeat = elem.type === "bar_left_repeat" || elem.type === "bar_dbl_repeat";
+    var isEndRepeat = elem.type === "bar_right_repeat" || elem.type === "bar_dbl_repeat";
+    var startEnding = elem.startEnding ? startEndingNumbers(elem.startEnding) : undefined;
+    if (isEndRepeat) {
+      // If there are two endRepeats in a row, that is a notation error, but we'll recover by pretending there was a startRepeat right before it.
+      if (this.sections.length > 0 && this.sections[this.sections.length - 1].type === 'endRepeat') this.sections.push({
+        type: "startRepeat",
+        index: this.sections[this.sections.length - 1].index
+      });
+      this.sections.push({
+        type: "endRepeat",
+        index: thisIndex
+      });
+    }
+    if (startEnding) this.sections.push({
+      type: "startEnding",
+      index: thisIndex,
+      endings: startEnding
+    });
+    if (isStartRepeat) this.sections.push({
+      type: "startRepeat",
+      index: thisIndex
+    });
+  };
+  this.resolveRepeats = function () {
+    // this.sections contain all the interesting bars - start and end repeats.
+    var e;
+
+    // There may be one last set of events after the last interesting bar, so capture that now.
+    var lastSection = this.sections[this.sections.length - 1];
+    var lastElement = voice.length - 1;
+    if (lastSection.type === 'startRepeat') lastSection.end = lastElement;else if (lastSection.index + 1 < lastElement) this.sections.push({
+      type: "startRepeat",
+      index: lastSection.index + 1
+    });
+
+    // console.log(voice.map((el,index) => {
+    // 	return JSON.stringify({i: index, t: el.el_type, p: el.pitches ? el.pitches[0].name: undefined})
+    // }).join("\n"))
+
+    // console.log(this.sections.map(s => JSON.stringify(s)).join("\n"))
+    if (this.sections.length < 2) return voice; // If there are no repeats then don't bother copying anything
+
+    // Go through all the markers and turn that into an array of sets of sections in order.
+    // The output is repeatInstructions. If "endings" is not present, then the common section should just
+    // be copied once. If "endings" is present but is empty, that means it is a plain repeat without
+    // endings so the common section is copied twice. If "endings" contains items, then copy the
+    // common section followed by each ending in turn. If the last item in "endings" is -1, then
+    // the common section should be copied one more time but there isn't a corresponding ending for it.
+    var repeatInstructions = []; // { common: { start: number, end: number }, endings: Array<{start:number, end:number> }
+    var currentRepeat = null;
+    for (var i = 0; i < this.sections.length; i++) {
+      var section = this.sections[i];
+      //var end = i < this.sections.length-1 ? this.sections[i+1].index : lastElement
+      switch (section.type) {
+        case "startRepeat":
+          if (currentRepeat) {
+            if (!currentRepeat.common.end) currentRepeat.common.end = section.index;
+            if (currentRepeat.endings) {
+              for (e = 0; e < currentRepeat.endings.length; e++) {
+                if (currentRepeat.endings[e] && !currentRepeat.endings[e].end && currentRepeat.endings[e].start !== section.index) currentRepeat.endings[e].end = section.index;
+              }
+            }
+            // If the last event was an end repeat, then there is one more repeat of just the common area. (Only when there are ending markers - otherwise it is already taken care of.)
+            if (this.sections[i - 1].type === 'endRepeat' && currentRepeat.endings && currentRepeat.endings.length) currentRepeat.endings[currentRepeat.endings.length] = {
+              start: -1,
+              end: -1
+            };
+            repeatInstructions.push(currentRepeat);
+          }
+
+          // if there is a gap between the last event and this start, then
+          // insert those items.
+          if (currentRepeat) {
+            var lastUsed = currentRepeat.common.end;
+            if (currentRepeat.endings) {
+              for (e = 0; e < currentRepeat.endings.length; e++) {
+                if (currentRepeat.endings[e]) lastUsed = Math.max(lastUsed, currentRepeat.endings[e].end);
+              }
+            }
+            if (lastUsed < section.index - 1) {
+              //console.log("gap", voice.slice(lastUsed+1, section.index))
+              repeatInstructions.push({
+                common: {
+                  start: lastUsed + 1,
+                  end: section.index
+                }
+              });
+            }
+          }
+          currentRepeat = {
+            common: {
+              start: section.index
+            }
+          };
+          break;
+        case "startEnding":
+          {
+            if (currentRepeat) {
+              if (!currentRepeat.common.end) currentRepeat.common.end = section.index;
+              if (!currentRepeat.endings) currentRepeat.endings = [];
+              for (e = 0; e < section.endings.length; e++) {
+                currentRepeat.endings[section.endings[e]] = {
+                  start: section.index + 1
+                };
+              }
+            }
+            break;
+          }
+        case "endRepeat":
+          if (currentRepeat) {
+            if (!currentRepeat.endings) currentRepeat.endings = [];
+            if (currentRepeat.endings.length > 0) {
+              for (e = 0; e < currentRepeat.endings.length; e++) {
+                if (currentRepeat.endings[e] && !currentRepeat.endings[e].end) currentRepeat.endings[e].end = section.index;
+              }
+            }
+            if (!currentRepeat.common.end)
+              // This is a repeat that doesn't have first and second endings
+              currentRepeat.common.end = section.index;
+          }
+          break;
+      }
+    }
+    if (currentRepeat) {
+      if (!currentRepeat.common.end) currentRepeat.common.end = lastElement;
+      if (currentRepeat.endings) {
+        for (e = 0; e < currentRepeat.endings.length; e++) {
+          if (currentRepeat.endings[e] && !currentRepeat.endings[e].end) currentRepeat.endings[e].end = lastElement;
+        }
+      }
+      repeatInstructions.push(currentRepeat);
+    }
+    // for (var x = 0; x < repeatInstructions.length; x++) {
+    // 	console.log(JSON.stringify(repeatInstructions[x]))
+    // }
+
+    var output = [];
+    var lastEnd = -1;
+    for (var r = 0; r < repeatInstructions.length; r++) {
+      var instructions = repeatInstructions[r];
+      if (!instructions.endings) {
+        duplicateSpan(voice, output, instructions.common.start, instructions.common.end);
+      } else if (instructions.endings.length === 0) {
+        // this is when there is no endings specified - it is just a repeat
+        duplicateSpan(voice, output, instructions.common.start, instructions.common.end);
+        duplicateSpan(voice, output, instructions.common.start, instructions.common.end);
+      } else {
+        for (e = 0; e < instructions.endings.length; e++) {
+          var ending = instructions.endings[e];
+          if (ending) {
+            // this is a sparse array so skip the empty ones
+            duplicateSpan(voice, output, instructions.common.start, instructions.common.end);
+            if (ending.start > 0) {
+              duplicateSpan(voice, output, ending.start, ending.end);
+            }
+            lastEnd = Math.max(lastEnd, ending.end);
+          }
+        }
+      }
+    }
+    return output;
+  };
+}
+function duplicateSpan(input, output, start, end) {
+  //console.log("dup", {start, end})
+  if (start < 0) start = 0;
+  // If there is a bar at the end of a line and a bar to start the next line, it would be duplicated.
+  if (output.length > 0 && input[start].el_type === 'bar' && output[output.length - 1].el_type === 'bar') start++;
+  for (var i = start; i <= end; i++) {
+    // If there is a beginning element, it might be duplicated.
+    var index;
+    var skip = false;
+    if (input[i].el_type === 'key' || input[i].el_type === 'meter' || input[i].el_type === 'tempo' || input[i].el_type === 'instrument') {
+      index = output.length - 1;
+      while (index >= 0 && output[index].el_type !== input[i].el_type) {
+        index--;
+      }
+      if (index >= 0) {
+        if (input[i].el_type === 'key' && areKeysEqual(input[i], output[index])) {
+          skip = true;
+        } else if (input[i].el_type === 'meter' && input[i].num === output[index].num && input[i].den === output[index].den) {
+          skip = true;
+        } else if (input[i].el_type === 'instrument' && input[i].program === output[index].program) {
+          skip = true;
+        } else if (input[i].el_type === 'tempo' && input[i].qpm === output[index].qpm) {
+          skip = true;
+        }
+      }
+    }
+    if (!skip) output.push(duplicateItem(input[i]));
+  }
+}
+function duplicateItem(src) {
+  var item = Object.assign({}, src);
+  if (item.pitches) item.pitches = parseCommon.cloneArray(item.pitches);
+  return item;
+}
+function areKeysEqual(el1, el2) {
+  if (!el1.accidentals || !el2.accidentals) return false; // this shouldn't happen, but if so, we don't want to skip the element
+
+  return JSON.stringify(el1.accidentals) === JSON.stringify(el2.accidentals);
+}
+function startEndingNumbers(startEnding) {
+  // The ending can be in four different types: "random-string", "number", "number-number", "number,number"
+  // If we don't get a number out of it then we will just skip the ending - we don't know what to do with it.
+  var nums = [];
+  var ending, endings, i;
+  if (startEnding.indexOf(',') > 0) {
+    endings = startEnding.split(',');
+    for (i = 0; i < endings.length; i++) {
+      ending = parseInt(endings[i], 10);
+      if (ending > 0) {
+        nums.push(ending);
+      }
+    }
+  } else if (startEnding.indexOf('-') > 0) {
+    endings = startEnding.split('-');
+    var se = parseInt(endings[0], 10);
+    var ee = parseInt(endings[1], 10);
+    for (i = se; i <= ee; i++) {
+      nums.push(i);
+    }
+  } else {
+    ending = parseInt(startEnding, 10);
+    if (ending > 0) {
+      nums.push(ending);
+    }
+  }
+  return nums;
+}
+module.exports = Repeats;
+
+/***/ }),
+
+/***/ "./src/timing/tune-timings.js":
+/*!************************************!*\
+  !*** ./src/timing/tune-timings.js ***!
+  \************************************/
+/***/ (function(module, __unused_webpack_exports, __webpack_require__) {
+
+var sequence = __webpack_require__(/*! ./abc_midi_sequencer */ "./src/timing/abc_midi_sequencer.js");
+var flatten = __webpack_require__(/*! ./abc_midi_flattener */ "./src/timing/abc_midi_flattener.js");
+var parseCommon = __webpack_require__(/*! ../parse/abc_common */ "./src/parse/abc_common.js");
+var spacing = __webpack_require__(/*! ../write/helpers/spacing */ "./src/write/helpers/spacing.js");
+function addTuneTimings(tune) {
+  tune.setTiming = function (bpm, measuresOfDelay) {
+    measuresOfDelay = measuresOfDelay || 0;
+    if (!this.engraver || !this.engraver.staffgroups) {
+      console.log("setTiming cannot be called before the tune is drawn.");
+      this.noteTimings = [];
+      return this.noteTimings;
+    }
+    var tempo = this.metaText ? this.metaText.tempo : null;
+    var naturalBpm = this.getBpm(tempo);
+    var warp = 1;
+    if (bpm) {
+      if (tempo) warp = bpm / naturalBpm;
+    } else bpm = naturalBpm;
+
+    // Calculate the basic midi data. We only care about the qpm variable here.
+    //this.setUpAudio({qpm: bpm});
+
+    var beatLength = this.getBeatLength();
+    var beatsPerSecond = bpm / 60;
+    var measureLength = this.getBarLength();
+    var startingDelay = measureLength / beatLength * measuresOfDelay / beatsPerSecond;
+    if (startingDelay) startingDelay -= this.getPickupLength() / beatLength / beatsPerSecond;
+    var timeDivider = beatLength * beatsPerSecond;
+    this.noteTimings = this.setupEvents(startingDelay, timeDivider, bpm, warp);
+    if (this.noteTimings.length > 0) {
+      this.totalTime = this.noteTimings[this.noteTimings.length - 1].milliseconds / 1000;
+      this.totalBeats = this.totalTime * beatsPerSecond;
+    } else {
+      this.totalTime = undefined;
+      this.totalBeats = undefined;
+    }
+    console.log("noteTimings", this.noteTimings);
+    return this.noteTimings;
+  };
+  tune.setUpAudio = function (options) {
+    if (!options) options = {};
+    var seq = sequence(this, options);
+    console.log("sequence", seq);
+    var flat = flatten(seq, options, this.formatting.percmap, this.formatting.midi);
+    console.log("flatten", flat);
+    return flat;
+  };
+  tune.setupEvents = function (startingDelay, timeDivider, startingBpm, warp) {
+    if (!warp) warp = 1;
+    var timingEvents = [];
+    var eventHash = {};
+    // The time is the number of seconds from the beginning of the piece.
+    // The units we are scanning are in notation units (i.e. 0.25 is a quarter note)
+    var time = startingDelay;
+    var isTiedState;
+    var nextIsBar = true;
+    var voices = this.makeVoicesArray();
+    var maxVoiceTimeMilliseconds = 0;
+    for (var v = 0; v < voices.length; v++) {
+      var voiceTime = time;
+      var voiceTimeMilliseconds = Math.round(voiceTime * 1000);
+      var startingRepeatElem = 0;
+      var endingRepeatElem = -1;
+      var elements = voices[v];
+      var bpm = startingBpm;
+      timeDivider = this.getBeatLength() * bpm / 60;
+      var tempoDone = -1;
+      for (var elem = 0; elem < elements.length; elem++) {
+        var thisMeasure = elements[elem].measureNumber;
+        if (tempoDone !== thisMeasure && this.tempoLocations[thisMeasure]) {
+          bpm = this.tempoLocations[thisMeasure];
+          timeDivider = warp * this.getBeatLength() * bpm / 60;
+          tempoDone = thisMeasure;
+        }
+        var element = elements[elem].elem;
+        var ret = this.addElementToEvents(eventHash, element, voiceTimeMilliseconds, elements[elem].top, elements[elem].height, elements[elem].line, elements[elem].measureNumber, timeDivider, isTiedState, nextIsBar);
+        isTiedState = ret.isTiedState;
+        nextIsBar = ret.nextIsBar;
+        voiceTime += ret.duration;
+        var lastHash;
+        if (element.duration > 0 && eventHash["event" + voiceTimeMilliseconds])
+          // This won't exist if this is the end of a tie.
+          lastHash = "event" + voiceTimeMilliseconds;
+        voiceTimeMilliseconds = Math.round(voiceTime * 1000);
+        if (element.type === 'bar') {
+          var barType = element.abcelem.type;
+          var endRepeat = barType === "bar_right_repeat" || barType === "bar_dbl_repeat";
+          var startEnding = element.abcelem.startEnding === '1';
+          var startRepeat = barType === "bar_left_repeat" || barType === "bar_dbl_repeat" || barType === "bar_right_repeat";
+          if (endRepeat) {
+            // Force the end of the previous note to the position of the measure - the cursor won't go past the end repeat
+            if (elem > 0) {
+              eventHash[lastHash].endX = element.x;
+            }
+            if (endingRepeatElem === -1) endingRepeatElem = elem;
+            var lastVoiceTimeMilliseconds = 0;
+            tempoDone = -1;
+            for (var el2 = startingRepeatElem; el2 < endingRepeatElem; el2++) {
+              thisMeasure = elements[el2].measureNumber;
+              if (tempoDone !== thisMeasure && this.tempoLocations[thisMeasure]) {
+                bpm = this.tempoLocations[thisMeasure];
+                timeDivider = warp * this.getBeatLength() * bpm / 60;
+                tempoDone = thisMeasure;
+              }
+              var element2 = elements[el2].elem;
+              ret = this.addElementToEvents(eventHash, element2, voiceTimeMilliseconds, elements[el2].top, elements[el2].height, elements[el2].line, elements[el2].measureNumber, timeDivider, isTiedState, nextIsBar);
+              isTiedState = ret.isTiedState;
+              nextIsBar = ret.nextIsBar;
+              voiceTime += ret.duration;
+              lastVoiceTimeMilliseconds = voiceTimeMilliseconds;
+              voiceTimeMilliseconds = Math.round(voiceTime * 1000);
+            }
+            if (eventHash["event" + lastVoiceTimeMilliseconds])
+              // This won't exist if it is the beginning of the next line. That's ok because we will just count the end of the last line as the end.
+              eventHash["event" + lastVoiceTimeMilliseconds].endX = elements[endingRepeatElem].elem.x;
+            nextIsBar = true;
+            endingRepeatElem = -1;
+          }
+          if (startEnding) endingRepeatElem = elem;
+          if (startRepeat) startingRepeatElem = elem;
+        }
+      }
+      maxVoiceTimeMilliseconds = Math.max(maxVoiceTimeMilliseconds, voiceTimeMilliseconds);
+    }
+    // now we have all the events, but if there are multiple voices then there may be events out of order or duplicated, so normalize it.
+    timingEvents = makeSortedArray(eventHash);
+    addVerticalInfo(timingEvents);
+    addEndPoints(this.lines, timingEvents);
+    timingEvents.push({
+      type: "end",
+      milliseconds: maxVoiceTimeMilliseconds
+    });
+    this.addUsefulCallbackInfo(timingEvents, bpm * warp);
+    return timingEvents;
+  };
+  tune.addElementToEvents = function (eventHash, element, voiceTimeMilliseconds, top, height, line, measureNumber, timeDivider, isTiedState, nextIsBar) {
+    if (element.hint) return {
+      isTiedState: undefined,
+      duration: 0
+    };
+    var realDuration = element.durationClass ? element.durationClass : element.duration;
+    if (element.abcelem.rest && element.abcelem.rest.type === "spacer") realDuration = 0;
+    if (realDuration > 0) {
+      var es = [];
+      // If there is an invisible rest, then there are no elements, so don't push a null one.
+      for (var i = 0; i < element.elemset.length; i++) {
+        if (element.elemset[i] !== null) es.push(element.elemset[i]);
+      }
+      var isTiedToNext = element.startTie;
+      if (isTiedState !== undefined) {
+        eventHash["event" + isTiedState].elements.push(es); // Add the tied note to the first note that it is tied to
+        if (nextIsBar) {
+          if (!eventHash["event" + voiceTimeMilliseconds]) {
+            eventHash["event" + voiceTimeMilliseconds] = {
+              type: "event",
+              milliseconds: voiceTimeMilliseconds,
+              line: line,
+              measureNumber: measureNumber,
+              top: top,
+              height: height,
+              left: null,
+              width: 0,
+              elements: [],
+              startChar: null,
+              endChar: null,
+              startCharArray: [],
+              endCharArray: []
+            };
+          }
+          eventHash["event" + voiceTimeMilliseconds].measureStart = true;
+          nextIsBar = false;
+        }
+        if (!isTiedToNext) isTiedState = undefined;
+      } else {
+        // the last note wasn't tied.
+        if (!eventHash["event" + voiceTimeMilliseconds]) {
+          eventHash["event" + voiceTimeMilliseconds] = {
+            type: "event",
+            milliseconds: voiceTimeMilliseconds,
+            line: line,
+            measureNumber: measureNumber,
+            top: top,
+            height: height,
+            left: element.x,
+            width: element.w,
+            elements: [es],
+            startChar: element.abcelem.startChar,
+            endChar: element.abcelem.endChar,
+            startCharArray: [element.abcelem.startChar],
+            endCharArray: [element.abcelem.endChar],
+            midiPitches: element.abcelem.midiPitches ? parseCommon.cloneArray(element.abcelem.midiPitches) : []
+          };
+          if (element.abcelem.midiGraceNotePitches) eventHash["event" + voiceTimeMilliseconds].midiGraceNotePitches = parseCommon.cloneArray(element.abcelem.midiGraceNotePitches);
+        } else {
+          // If there is more than one voice then two notes can fall at the same time. Usually they would be lined up in the same place, but if it is a whole rest, then it is placed funny. In any case, the left most element wins.
+          if (eventHash["event" + voiceTimeMilliseconds].left) eventHash["event" + voiceTimeMilliseconds].left = Math.min(eventHash["event" + voiceTimeMilliseconds].left, element.x);else eventHash["event" + voiceTimeMilliseconds].left = element.x;
+          eventHash["event" + voiceTimeMilliseconds].elements.push(es);
+          eventHash["event" + voiceTimeMilliseconds].startCharArray.push(element.abcelem.startChar);
+          eventHash["event" + voiceTimeMilliseconds].endCharArray.push(element.abcelem.endChar);
+          if (eventHash["event" + voiceTimeMilliseconds].startChar === null) eventHash["event" + voiceTimeMilliseconds].startChar = element.abcelem.startChar;
+          if (eventHash["event" + voiceTimeMilliseconds].endChar === null) eventHash["event" + voiceTimeMilliseconds].endChar = element.abcelem.endChar;
+          if (element.abcelem.midiPitches && element.abcelem.midiPitches.length) {
+            if (!eventHash["event" + voiceTimeMilliseconds].midiPitches) eventHash["event" + voiceTimeMilliseconds].midiPitches = [];
+            for (var i = 0; i < element.abcelem.midiPitches.length; i++) {
+              eventHash["event" + voiceTimeMilliseconds].midiPitches.push(element.abcelem.midiPitches[i]);
+            }
+          }
+          if (element.abcelem.midiGraceNotePitches && element.abcelem.midiGraceNotePitches.length) {
+            if (!eventHash["event" + voiceTimeMilliseconds].midiGraceNotePitches) eventHash["event" + voiceTimeMilliseconds].midiGraceNotePitches = [];
+            for (var j = 0; j < element.abcelem.midiGraceNotePitches.length; j++) {
+              eventHash["event" + voiceTimeMilliseconds].midiGraceNotePitches.push(element.abcelem.midiGraceNotePitches[j]);
+            }
+          }
+        }
+        if (nextIsBar) {
+          eventHash["event" + voiceTimeMilliseconds].measureStart = true;
+          nextIsBar = false;
+        }
+        // TODO-PER: There doesn't seem to be a harm in letting ties be two different notes and it fixes a bug when a tie goes to a new line. If there aren't other problems with this change, then the variable can be removed completely.
+        // if (isTiedToNext)
+        // 	isTiedState = voiceTimeMilliseconds;
+      }
+    }
+
+    return {
+      isTiedState: isTiedState,
+      duration: realDuration / timeDivider,
+      nextIsBar: nextIsBar || element.type === 'bar'
+    };
+  };
+  tune.makeVoicesArray = function () {
+    // First make a new array that is arranged by voice so that the repeats that span different lines are handled correctly.
+    var voicesArr = [];
+    var measureNumber = [];
+    var tempos = {};
+    for (var line = 0; line < this.engraver.staffgroups.length; line++) {
+      var group = this.engraver.staffgroups[line];
+      if (group && group.staffs && group.staffs.length > 0) {
+        var firstStaff = group.staffs[0];
+        var middleC = firstStaff.absoluteY;
+        var top = middleC - firstStaff.top * spacing.STEP;
+        var lastStaff = group.staffs[group.staffs.length - 1];
+        middleC = lastStaff.absoluteY;
+        var bottom = middleC - lastStaff.bottom * spacing.STEP;
+        var height = bottom - top;
+        var voices = group.voices;
+        for (var v = 0; v < voices.length; v++) {
+          if (voices[v].staff && voices[v].staff.isTabStaff) continue;
+          var noteFound = false;
+          if (!voicesArr[v]) voicesArr[v] = [];
+          if (measureNumber[v] === undefined) measureNumber[v] = 0;
+          var elements = voices[v].children;
+          for (var elem = 0; elem < elements.length; elem++) {
+            if (elements[elem].type === "tempo") tempos[measureNumber[v]] = this.getBpm(elements[elem].abcelem);
+            voicesArr[v].push({
+              top: top,
+              height: height,
+              line: group.line,
+              measureNumber: measureNumber[v],
+              elem: elements[elem]
+            });
+            if (elements[elem].type === 'bar' && noteFound)
+              // Count the measures by counting the bar lines, but skip a bar line that appears at the left of the music, before any notes.
+              measureNumber[v]++;
+            if (elements[elem].type === 'note' || elements[elem].type === 'rest') noteFound = true;
+          }
+        }
+      }
+    }
+    this.tempoLocations = tempos; // This should be passed back, but the function is accessible publicly so that would break the interface.
+    return voicesArr;
+  };
+  tune.addUsefulCallbackInfo = function (timingEvents, bpm) {
+    var millisecondsPerMeasure = this.millisecondsPerMeasure(bpm);
+    for (var i = 0; i < timingEvents.length; i++) {
+      var ev = timingEvents[i];
+      ev.millisecondsPerMeasure = millisecondsPerMeasure;
+    }
+  };
+  tune.getTotalTime = function () {
+    return this.totalTime;
+  };
+  tune.getTotalBeats = function () {
+    return this.totalBeats;
+  };
+}
+function addVerticalInfo(timingEvents) {
+  // Add vertical info to the bar events: put the next event's top, and the event after the next measure's top.
+  var lastBarTop;
+  var lastBarBottom;
+  var lastEventTop;
+  var lastEventBottom;
+  for (var e = timingEvents.length - 1; e >= 0; e--) {
+    var ev = timingEvents[e];
+    if (ev.type === 'bar') {
+      ev.top = lastEventTop;
+      ev.nextTop = lastBarTop;
+      lastBarTop = lastEventTop;
+      ev.bottom = lastEventBottom;
+      ev.nextBottom = lastBarBottom;
+      lastBarBottom = lastEventBottom;
+    } else if (ev.type === 'event') {
+      lastEventTop = ev.top;
+      lastEventBottom = ev.top + ev.height;
+    }
+  }
+}
+function makeSortedArray(hash) {
+  var arr = [];
+  for (var k in hash) {
+    if (hash.hasOwnProperty(k)) arr.push(hash[k]);
+  }
+  arr = arr.sort(function (a, b) {
+    var diff = a.milliseconds - b.milliseconds;
+    // if the events have the same time, make sure a bar comes before a note
+    if (diff !== 0) {
+      return diff;
+    } else {
+      return a.type === "bar" ? -1 : 1;
+    }
+  });
+  return arr;
+}
+function addEndPoints(lines, elements) {
+  if (elements.length < 1) return;
+  for (var i = 0; i < elements.length - 1; i++) {
+    var el = elements[i];
+    var next = skipTies(elements, i + 1);
+    if (el.left !== null) {
+      // If there is no left element that is because this is a tie so it should be skipped.
+      var endX = next && el.top === next.top ? next.left : lines[el.line].staffGroup.w;
+      // If this is already set, it is because the notes aren't sequential here, like the next thing is a repeat bar line.
+      // In that case, the right-most position is passed in. There could still be an intervening note in another voice, so always look for the closest position.
+      // If there is a repeat that stays on the same line, the endX set above won't be right because the next note will be before. In that case, use the endX that was calculated.
+      if (el.endX !== undefined) {
+        if (endX > el.left) el.endX = Math.min(el.endX, endX);
+      } else el.endX = endX;
+    }
+  }
+  var lastEl = elements[elements.length - 1];
+  lastEl.endX = lines[lastEl.line].staffGroup.w;
+}
+function skipTies(elements, index) {
+  while (index < elements.length && elements[index].left === null) {
+    index++;
+  }
+  return elements[index];
+}
+module.exports = addTuneTimings;
+
+/***/ }),
+
 /***/ "./src/write/creation/abstract-engraver.js":
 /*!*************************************************!*\
   !*** ./src/write/creation/abstract-engraver.js ***!
@@ -18917,6 +18954,7 @@ AbstractEngraver.prototype.createABCVoice = function (abcline, tempo, s, v, isSi
         if (!this.tempoSet && tempo && !tempo.suppress) {
           this.tempoSet = true;
           var tempoElement = new AbsoluteElement(tempo, 0, 0, "tempo", this.tuneNumber, {});
+          // For the initial tempo indicator
           tempoElement.addFixedX(new TempoElement(tempo, this.tuneNumber, createNoteHead));
           voice.addChild(tempoElement);
         }
@@ -19005,6 +19043,7 @@ AbstractEngraver.prototype.createABCElement = function (isFirstStaff, isSingleLi
       elemset[0] = abselem;
       break;
     case "tempo":
+      // For changing the tempo mid-tune
       // MAE 20 Nov 2025 For %%printtempo after initial header
       var abselem3 = new AbsoluteElement(elem, 0, 0, 'tempo', this.tuneNumber);
       if (!elem.suppress) {
@@ -20281,6 +20320,8 @@ module.exports = createNoteHead;
 var AbsoluteElement = __webpack_require__(/*! ./elements/absolute-element */ "./src/write/creation/elements/absolute-element.js");
 var glyphs = __webpack_require__(/*! ./glyphs */ "./src/write/creation/glyphs.js");
 var RelativeElement = __webpack_require__(/*! ./elements/relative-element */ "./src/write/creation/elements/relative-element.js");
+var TempoElement = __webpack_require__(/*! ./elements/tempo-element */ "./src/write/creation/elements/tempo-element.js");
+var createNoteHead = __webpack_require__(/*! ./create-note-head */ "./src/write/creation/create-note-head.js");
 var createTimeSignature = function createTimeSignature(elem, tuneNumber) {
   elem.el_type = "timeSignature";
   var abselem = new AbsoluteElement(elem, 0, 10, 'staff-extra time-signature', tuneNumber);
@@ -20347,6 +20388,18 @@ var createTimeSignature = function createTimeSignature(elem, tuneNumber) {
     }));
   } else {
     console.log("time signature:", elem);
+  }
+  if (elem.constant) {
+    var leftNote = elem.constant.type === 'division' || elem.constant.from === 'simple' ? 0.25 : 0.325;
+    var rightNote = elem.constant.type === 'division' || elem.constant.to === 'simple' ? 0.25 : 0.325;
+    var tempoElem = {
+      startChar: elem.startChar,
+      endChar: elem.endChar,
+      duration: [leftNote],
+      duration2: rightNote,
+      el_type: 'tempo'
+    };
+    abselem.addFixedX(new TempoElement(tempoElem, tuneNumber, createNoteHead));
   }
   return abselem;
 };
@@ -21839,15 +21892,18 @@ var TempoElement = function TempoElement(tempo, tuneNumber, createNoteHead) {
   this.tempoHeightAbove = this.totalHeightInPitches;
   this.pitch = undefined; // This will be set later
   if (this.tempo.duration && !this.tempo.suppressBpm) {
-    this.note = this.createNote(createNoteHead, tempo, tuneNumber);
+    var duration = tempo.duration[0]; // TODO when multiple durations
+    this.note = this.createNote(createNoteHead, tempo, duration, tuneNumber);
+  }
+  if (this.tempo.duration2 && !this.tempo.suppressBpm) {
+    this.note2 = this.createNote(createNoteHead, tempo, this.tempo.duration2, tuneNumber);
   }
 };
 TempoElement.prototype.setX = function (x) {
   this.x = x;
 };
-TempoElement.prototype.createNote = function (createNoteHead, tempo, tuneNumber) {
+TempoElement.prototype.createNote = function (createNoteHead, tempo, duration, tuneNumber) {
   var temposcale = 0.75;
-  var duration = tempo.duration[0]; // TODO when multiple durations
   var absElem = new AbsoluteElement(tempo, duration, 1, 'tempo', tuneNumber);
   // There aren't an infinite number of note values, but we are passed a float, so just in case something is off upstream,
   // merge all of the in between points.
@@ -25004,7 +25060,8 @@ function drawTempo(renderer, params) {
       drawRelativeElement(renderer, params.note.children[i], x);
     }
     x += params.note.w + 5;
-    var str = "= " + params.tempo.bpm;
+    var str = "=";
+    if (params.tempo.bpm) str += ' ' + params.tempo.bpm;
     text = renderText(renderer, {
       x: x,
       y: y,
@@ -25019,6 +25076,14 @@ function drawTempo(renderer, params) {
     var postWidth = size.width;
     var charWidth2 = postWidth / str.length; // Just get some average number to increase the spacing.
     x += postWidth + charWidth2;
+    if (params.note2) {
+      x -= charWidth2 / 2; // we don't want as much extra spacing when it is a note
+      params.note2.setX(x);
+      for (var i = 0; i < params.note2.children.length; i++) {
+        drawRelativeElement(renderer, params.note2.children[i], x);
+      }
+      x += params.note2.w + 5;
+    }
   }
   if (params.tempo.postString) {
     renderText(renderer, {
@@ -27456,6 +27521,17 @@ function setUpperAndLowerTempoElement(positionY, element) {
       child.bottom += tempoPitch;
       child.pitch += tempoPitch;
       if (child.pitch2 !== undefined) child.pitch2 += tempoPitch;
+    }
+    if (element.note2) {
+      element.note2.top = tempoPitch;
+      element.note2.bottom = tempoPitch;
+      for (var i = 0; i < element.note2.children.length; i++) {
+        var child = element.note2.children[i];
+        child.top += tempoPitch;
+        child.bottom += tempoPitch;
+        child.pitch += tempoPitch;
+        if (child.pitch2 !== undefined) child.pitch2 += tempoPitch;
+      }
     }
   }
 }
