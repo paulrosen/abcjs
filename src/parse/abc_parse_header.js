@@ -372,6 +372,8 @@ var ParseHeader = function(tokenizer, warn, multilineVars, tune, tuneBuilder) {
 					var meter = this.setMeter(line.substring(i+3, e));
 					if (startLine && multilineVars.currentVoice && meter)
 						multilineVars.staves[multilineVars.currentVoice.staffNum].meter = meter;
+					else if (i === 0) // If this is the first thing on the line then we're starting a new line so don't add it to the last line.
+						multilineVars.meter = meter;
 					else if (tuneBuilder.hasBeginMusic() && meter)
 						tuneBuilder.appendStartingElement('meter', startChar, endChar, meter);
 					else
