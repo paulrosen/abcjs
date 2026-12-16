@@ -8102,6 +8102,17 @@ D4 :|
 		doTimingObjTest(abcTempoOverride, expectedTempoOverrideTiming, { qpm: 60 });
 	})
 
+	it("shares a tempo change across voices after a triplet", function() {
+		var abc = "X:1\nM:4/4\nL:1/8\nQ:1/4=60\nK:C\n" +
+			"V:1\nC8 | C2 (3DEF [Q:1/4=120] C2 D2 |\n" +
+			"V:2\nG8 | G4 G2 A2 |\n";
+		var tracks = abcjs.parseOnly(abc)[0].setUpAudio().tracks;
+		var starts = tracks.map(function(track) {
+			return track.slice(-2).map(function(note) { return note.start; });
+		});
+		chai.assert.deepStrictEqual(starts, [[1.5, 1.625], [1.5, 1.625]]);
+	})
+
 	it("flatten-no-chord-voice", function() {
 		doFlattenTest(abcNoChordVoice, expectedNoChordVoice, {chordsOff: true});
 	})
