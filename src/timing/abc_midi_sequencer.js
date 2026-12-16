@@ -311,7 +311,7 @@ var Repeats = require("./repeats");
 								case "tempo":
 									qpm = interpretTempo(elem, abctune.getBeatLength(), qpm);
 									voices[voiceNumber].push({ el_type: 'tempo', qpm: qpm, timing: durationCounter[voiceNumber] });
-									tempoChanges[''+durationCounter[voiceNumber]] = { el_type: 'tempo', qpm: qpm, timing: durationCounter[voiceNumber] };
+									tempoChanges[tempoKey(durationCounter[voiceNumber])] = { el_type: 'tempo', qpm: qpm, timing: durationCounter[voiceNumber] };
 									break;
 								case "bar":
 									if (noteEventsInBar > 0) // don't add two bars in a row.
@@ -567,10 +567,14 @@ var Repeats = require("./repeats");
 		return null;
 	}
 
+	function tempoKey(timing) {
+		// Match the precision of tuplet durations so equivalent beats in different voices share a key.
+		return Math.round(timing * 1000000);
+	}
+
 	function insertTempoChanges(voices, tempoChanges) {
 		if (!tempoChanges || tempoChanges.length === 0)
 			return;
-		var changePositions = Object.keys(tempoChanges);
 		for (var i = 0; i < voices.length; i++) {
 			var voice = voices[i];
 			var lastTempo = tempoChanges['0'] ? tempoChanges['0'].qpm : 0; // Don't insert redundant changes. This happens normally when repeating from the beginning, but could happen anywhere that there is a tempo marking that is the same as the last one.
@@ -578,14 +582,15 @@ var Repeats = require("./repeats");
 				var el = voice[j];
 				if (el.el_type === "tempo")
 					lastTempo = el.qpm;
-				if (changePositions.indexOf(''+el.timing) >= 0 && lastTempo !== tempoChanges[''+el.timing].qpm) {
-					lastTempo = tempoChanges[''+el.timing].qpm;
+				var change = el.timing === undefined ? undefined : tempoChanges[tempoKey(el.timing)];
+				if (change && lastTempo !== change.qpm) {
+					lastTempo = change.qpm;
 					if (el.el_type === "tempo") {
-						el.qpm = tempoChanges[''+el.timing].qpm;
+						el.qpm = change.qpm;
 						j++; // when there is a tempo element the next element has the same timing and we don't want it to match the second time.
 					} else {
 						//console.log("tempo position", i, j, el);
-						voices[i].splice(j, 0, {el_type: "tempo", qpm: tempoChanges[''+el.timing].qpm, timing: el.timing});
+						voices[i].splice(j, 0, {el_type: "tempo", qpm: change.qpm, timing: el.timing});
 						j +=2; // skip the element we just inserted.
 					}
 				}
