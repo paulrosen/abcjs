@@ -8076,6 +8076,20 @@ D4 :|
 		doFlattenTest(abcRegularTie, expectedRegularTie);
 	})
 
+	it("carries a written accidental on a tie continuation to the rest of the bar", function() {
+		var header = "X:1\nL:1/4\nM:4/4\nK:C\n";
+		var cases = [
+			{ music: "z3 ^G- | ^G G z2 | G3 z |]", tiedDuration: 0.5 },
+			{ music: "z3 ^G- | ^G- G G z | G3 z |]", tiedDuration: 0.75 }
+		];
+		cases.forEach(function(test) {
+			var tune = abcjs.parseOnly(header + test.music)[0];
+			var notes = tune.setUpAudio().tracks[0].filter(function(event) { return event.cmd === "note"; });
+			chai.assert.deepStrictEqual(notes.map(function(note) { return note.pitch; }), [68, 68, 67]);
+			chai.assert.deepStrictEqual(notes.map(function(note) { return note.duration; }), [test.tiedDuration, 0.25, 0.75]);
+		});
+	})
+
 	it("flatten-snare", function() {
 		doFlattenTest(abcSnare, expectedSnare);
 	})

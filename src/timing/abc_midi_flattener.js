@@ -574,8 +574,13 @@ var pitchesToPerc = require('../synth/pitches-to-perc');
 					pitchVelocity = processVolume(timeToRealTime(elem.time), voiceOff, i)
 				}
 				var note = ePitches[i];
-				if (!note)
+				if (!note) {
+					// A tie continuation is silent, but its written accidental still applies to this bar.
+					var tiedPitch = elem.elem && elem.elem.pitches && elem.elem.pitches[i];
+					if (tiedPitch && tiedPitch.accidental)
+						adjustPitch(tiedPitch);
 					continue;
+				}
 				if (note.startSlur)
 					slurCount += note.startSlur.length;
 				if (note.endSlur)
