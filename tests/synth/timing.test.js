@@ -319,6 +319,132 @@ describe("Timing", function() {
 	it("switch-tunes", function() {
 		return doSwitchTunesTest(abcSwitchTunes, abcSwitchTunes2, expectedSwitchTunes, expectedSwitchTunes2)
 	});
+
+	it("multi-number volta noteTimings", function() {
+		var cases = [
+			{
+				name: "[1,2 / [3",
+				abc: "X:1\nT:t\nM:4/4\nL:1/4\nQ:1/4=60\nK:C\n|: C4 | [1,2 D4 :| [3 E4 |]\n",
+				expected: [
+					{ ms: 0, pitch: 60 },
+					{ ms: 4000, pitch: 62 },
+					{ ms: 8000, pitch: 60 },
+					{ ms: 12000, pitch: 62 },
+					{ ms: 16000, pitch: 60 },
+					{ ms: 20000, pitch: 64 },
+					{ end: true, ms: 24000 },
+				],
+			},
+			{
+				name: "[1,2,3 / [4",
+				abc: "X:1\nT:t\nM:4/4\nL:1/4\nQ:1/4=60\nK:C\n|: C4 | [1,2,3 D4 :| [4 E4 |]\n",
+				expected: [
+					{ ms: 0, pitch: 60 },
+					{ ms: 4000, pitch: 62 },
+					{ ms: 8000, pitch: 60 },
+					{ ms: 12000, pitch: 62 },
+					{ ms: 16000, pitch: 60 },
+					{ ms: 20000, pitch: 62 },
+					{ ms: 24000, pitch: 60 },
+					{ ms: 28000, pitch: 64 },
+					{ end: true, ms: 32000 },
+				],
+			},
+			{
+				name: "[1-3 / [4",
+				abc: "X:1\nT:t\nM:4/4\nL:1/4\nQ:1/4=60\nK:C\n|: C4 | [1-3 D4 :| [4 E4 |]\n",
+				expected: [
+					{ ms: 0, pitch: 60 },
+					{ ms: 4000, pitch: 62 },
+					{ ms: 8000, pitch: 60 },
+					{ ms: 12000, pitch: 62 },
+					{ ms: 16000, pitch: 60 },
+					{ ms: 20000, pitch: 62 },
+					{ ms: 24000, pitch: 60 },
+					{ ms: 28000, pitch: 64 },
+					{ end: true, ms: 32000 },
+				],
+			},
+			{
+				name: "|1,3 / :|2,4 :|",
+				abc: "X:1\nT:t\nM:4/4\nL:1/4\nQ:1/4=60\nK:C\n|: C4 |1,3 D4 :|2,4 E4 :|\n",
+				expected: [
+					{ ms: 0, pitch: 60 },
+					{ ms: 4000, pitch: 62 },
+					{ ms: 8000, pitch: 60 },
+					{ ms: 12000, pitch: 64 },
+					{ ms: 16000, pitch: 60 },
+					{ ms: 20000, pitch: 62 },
+					{ ms: 24000, pitch: 60 },
+					{ ms: 28000, pitch: 64 },
+					{ end: true, ms: 32000 },
+				],
+			},
+			{
+				name: "plain |: :|",
+				abc: "X:1\nT:t\nM:4/4\nL:1/4\nQ:1/4=60\nK:C\n|: C4 | D4 :| E4 |]\n",
+				expected: [
+					{ ms: 0, pitch: 60 },
+					{ ms: 4000, pitch: 62 },
+					{ ms: 8000, pitch: 60 },
+					{ ms: 12000, pitch: 62 },
+					{ ms: 16000, pitch: 64 },
+					{ end: true, ms: 20000 },
+				],
+			},
+			{
+				name: "no opening repeat [1,2 / [3",
+				abc: "X:1\nT:t\nM:4/4\nL:1/4\nQ:1/4=60\nK:C\nC4 | [1,2 D4 :| [3 E4 |]\n",
+				expected: [
+					{ ms: 0, pitch: 60 },
+					{ ms: 4000, pitch: 62 },
+					{ ms: 8000, pitch: 60 },
+					{ ms: 12000, pitch: 62 },
+					{ ms: 16000, pitch: 60 },
+					{ ms: 20000, pitch: 64 },
+					{ end: true, ms: 24000 },
+				],
+			},
+			{
+				name: "single [1 / [2",
+				abc: "X:1\nT:t\nM:4/4\nL:1/4\nQ:1/4=60\nK:C\n|: C4 | [1 D4 :| [2 E4 |]\n",
+				expected: [
+					{ ms: 0, pitch: 60 },
+					{ ms: 4000, pitch: 62 },
+					{ ms: 8000, pitch: 60 },
+					{ ms: 12000, pitch: 64 },
+					{ end: true, ms: 16000 },
+				],
+			},
+		];
+
+		for (var i = 0; i < cases.length; i++) {
+			var c = cases[i];
+			var visualObj = abcjs.renderAbc("paper", c.abc);
+			visualObj[0].setUpAudio();
+			new abcjs.TimingCallbacks(visualObj[0], {});
+			var actual = visualObj[0].noteTimings.map(function(ev) {
+				if (ev.type === "end")
+					return { end: true, ms: ev.milliseconds };
+				return { ms: ev.milliseconds, pitch: ev.midiPitches[0].pitch };
+			});
+			chai.assert.deepStrictEqual(actual, c.expected, c.name);
+			var lastMs = c.expected[c.expected.length - 1].ms;
+			chai.assert.equal(visualObj[0].getTotalTime(), lastMs / 1000, c.name + " totalTime");
+			chai.assert.equal(visualObj[0].getTotalBeats(), lastMs / 1000, c.name + " totalBeats");
+
+			// When skipping an earlier ending, the preceding note's endX must stop before the skipped note.
+			if (c.name === "[1,2 / [3") {
+				var skippedLeft = visualObj[0].noteTimings[1].left;
+				var beforeJump = visualObj[0].noteTimings[4];
+				var beforeRepeat = visualObj[0].noteTimings[1];
+				var afterSkipLeft = visualObj[0].noteTimings[5].left;
+				chai.assert.isBelow(beforeJump.endX, skippedLeft, c.name + " endX before skipped ending");
+				chai.assert.isAbove(beforeRepeat.endX, beforeRepeat.left, c.name + " endX before repeat jump");
+				chai.assert.isBelow(beforeRepeat.endX, afterSkipLeft, c.name + " endX stays before next ending");
+			}
+		}
+	});
 });
 
 //////////////////////////////////////////////////////////
