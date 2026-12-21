@@ -935,6 +935,13 @@ describe("Tablature", function () {
 		doVerticalTest(staffPlacement, staffPlacementOutput, violinParams);
 	});
 
+	it("keeps guitar fret numbers on wrapped lines", function () {
+		var tune = "X:1\nM:4/4\nL:1/4\nK:G\nG A B c | d e f g | g f e d | c B A G |]";
+		var visualObj = doRender(tune, [{ instrument: "guitar" }], { staffwidth: 300, wrap: { preferredMeasuresPerLine: 2 } });
+		chai.assert.lengthOf(visualObj[0].lines, 2);
+		chai.assert.lengthOf(document.querySelectorAll("#paper .abcjs-tab-number"), 16);
+	});
+
 	it("fonts", function () {
 		var params = {
 			format: {
