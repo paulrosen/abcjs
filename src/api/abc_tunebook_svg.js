@@ -139,7 +139,10 @@ function doLineWrapping(div, tune, tuneNumber, abcString, params) {
 	if (ret.reParse) {
         var abcParser = new Parse();
         abcParser.parse(abcString, ret.revisedParams);
-        tune = abcParser.getTune();
+        var wrappedTune = abcParser.getTune();
+        if (tune.tablatures)
+            wrappedTune.tablatures = tune.tablatures;
+        tune = wrappedTune;
         var warnings = abcParser.getWarnings();
         if (warnings)
             tune.warnings = warnings;
