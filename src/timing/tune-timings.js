@@ -1,6 +1,7 @@
 var sequence = require('./abc_midi_sequencer');
 var flatten = require('./abc_midi_flattener');
 var parseCommon = require('../parse/abc_common');
+var Repeats = require('./repeats');
 const spacing = require("../write/helpers/spacing");
 
 function addTuneTimings(tune) {
@@ -66,13 +67,28 @@ function addTuneTimings(tune) {
 		for (var v = 0; v < voices.length; v++) {
 			var voiceTime = time;
 			var voiceTimeMilliseconds = Math.round(voiceTime * 1000);
-			var startingRepeatElem = 0;
-			var endingRepeatElem = -1;
 			var elements = voices[v];
+			var repeatVoice = [];
+			var repeats = new Repeats(repeatVoice);
+			for (var i = 0; i < elements.length; i++) {
+				repeatVoice.push({ index: i, el_type: elements[i].elem.type });
+				if (elements[i].elem.type === 'bar')
+					repeats.addBar(elements[i].elem.abcelem);
+			}
+			var playOrder = repeats.resolveRepeats();
 			var bpm = startingBpm;
 			timeDivider = this.getBeatLength() * bpm / 60;
 			var tempoDone = -1;
-			for (var elem = 0; elem < elements.length; elem++) {
+			var lastHash;
+			var prevElem = -1;
+			for (var p = 0; p < playOrder.length; p++) {
+				var elem = playOrder[p].index;
+				if (prevElem >= 0 && elem !== prevElem + 1) {
+					// When jumping over a repeat boundary or skipped ending, stop the previous note at the bar line.
+					if (elements[prevElem].elem.type === 'bar' && lastHash && eventHash[lastHash])
+						eventHash[lastHash].endX = elements[prevElem].elem.x;
+					tempoDone = -1;
+				}
 				var thisMeasure = elements[elem].measureNumber;
 				if (tempoDone !== thisMeasure && this.tempoLocations[thisMeasure]) {
 					bpm = this.tempoLocations[thisMeasure];
@@ -84,50 +100,10 @@ function addTuneTimings(tune) {
 				isTiedState = ret.isTiedState;
 				nextIsBar = ret.nextIsBar;
 				voiceTime += ret.duration;
-				var lastHash;
 				if (element.duration > 0 && eventHash["event" + voiceTimeMilliseconds]) // This won't exist if this is the end of a tie.
 					lastHash = "event" + voiceTimeMilliseconds;
 				voiceTimeMilliseconds = Math.round(voiceTime * 1000);
-				if (element.type === 'bar') {
-					var barType = element.abcelem.type;
-					var endRepeat = (barType === "bar_right_repeat" || barType === "bar_dbl_repeat");
-					var startEnding = (element.abcelem.startEnding === '1');
-					var startRepeat = (barType === "bar_left_repeat" || barType === "bar_dbl_repeat" || barType === "bar_right_repeat");
-					if (endRepeat) {
-						// Force the end of the previous note to the position of the measure - the cursor won't go past the end repeat
-						if (elem > 0) {
-							eventHash[lastHash].endX = element.x;
-						}
-
-						if (endingRepeatElem === -1)
-							endingRepeatElem = elem;
-						var lastVoiceTimeMilliseconds = 0;
-						tempoDone = -1;
-						for (var el2 = startingRepeatElem; el2 < endingRepeatElem; el2++) {
-							thisMeasure = elements[el2].measureNumber;
-							if (tempoDone !== thisMeasure && this.tempoLocations[thisMeasure]) {
-								bpm = this.tempoLocations[thisMeasure];
-								timeDivider = warp * this.getBeatLength() * bpm / 60;
-								tempoDone = thisMeasure;
-							}
-							var element2 = elements[el2].elem;
-							ret = this.addElementToEvents(eventHash, element2, voiceTimeMilliseconds, elements[el2].top, elements[el2].height, elements[el2].line, elements[el2].measureNumber, timeDivider, isTiedState, nextIsBar);
-							isTiedState = ret.isTiedState;
-							nextIsBar = ret.nextIsBar;
-							voiceTime += ret.duration;
-							lastVoiceTimeMilliseconds = voiceTimeMilliseconds;
-							voiceTimeMilliseconds = Math.round(voiceTime * 1000);
-						}
-						if (eventHash["event" + lastVoiceTimeMilliseconds]) // This won't exist if it is the beginning of the next line. That's ok because we will just count the end of the last line as the end.
-							eventHash["event" + lastVoiceTimeMilliseconds].endX = elements[endingRepeatElem].elem.x;
-						nextIsBar = true;
-						endingRepeatElem = -1;
-					}
-					if (startEnding)
-						endingRepeatElem = elem;
-					if (startRepeat)
-						startingRepeatElem = elem;
-				}
+				prevElem = elem;
 			}
 			maxVoiceTimeMilliseconds = Math.max(maxVoiceTimeMilliseconds, voiceTimeMilliseconds)
 		}
