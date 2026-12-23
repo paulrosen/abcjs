@@ -969,7 +969,7 @@ var parseDirective = {};
 			case "beginps":
 				line = tokenizer.nextLine();
 				while(line && line.indexOf('%%endps') !== 0) {
-					tokenizer.nextLine();
+					line = tokenizer.nextLine();
 				}
 				warn("Postscript ignored", str, 0);
 				break;

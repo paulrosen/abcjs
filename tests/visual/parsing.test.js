@@ -354,6 +354,19 @@ C2 "Play 100\\% awesomely"G4 E2 C2| % comment
 		"\t\n" +
 		"B\n"
 
+	var abcBeginps = "X:1\n" +
+		"K:C\n" +
+		"%%beginps\n" +
+		"some postscript\n" +
+		"%%endps\n" +
+		"C\n"
+
+	var abcBeginpsUnclosed = "X:1\n" +
+		"K:C\n" +
+		"%%beginps\n" +
+		"some postscript\n" +
+		"C\n"
+
 	it("crashes", function () {
 		testParser(abc1, expected1, "abc1");
 	})
@@ -452,6 +465,13 @@ C2 "Play 100\\% awesomely"G4 E2 C2| % comment
 	it("space-in-line", function() {
 		var visualObj = abcjs.renderAbc("paper", abcSpaceInLine, {add_classes: true});
 		chai.assert.equal(visualObj[0].lines.length, 1)
+	})
+
+	it("beginps", function() {
+		var visualObj = abcjs.renderAbc("paper", abcBeginps);
+		chai.assert.equal(visualObj[0].warnings.length, 1);
+		var visualObjUnclosed = abcjs.renderAbc("paper", abcBeginpsUnclosed);
+		chai.assert.equal(visualObjUnclosed[0].warnings.length, 1);
 	})
 
 	function testParser(abc, expectedLines, comment) {
