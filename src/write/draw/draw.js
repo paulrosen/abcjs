@@ -25,6 +25,7 @@ function draw(renderer, classes, abcTune, width, maxWidth, responsive, scale, se
 
 	var staffgroups = [];
 	var nStaves = 0;
+	var hasNonMusic = false;
 	if (!suppressMusic) {
 		for (var line = 0; line < abcTune.lines.length; line++) {
 			classes.incrLine();
@@ -45,13 +46,14 @@ function draw(renderer, classes, abcTune, width, maxWidth, responsive, scale, se
 				}
 				if (staffgroups.length >= 1)
 					addStaffPadding(renderer, renderer.spacing.staffSeparation, staffgroups[staffgroups.length - 1], abcLine.staffGroup);
-				else if (line > 0) // This happens if there is non-music stuff before the first staff line
+				else if (hasNonMusic) // This happens if there is non-music stuff before the first staff line
 					renderer.moveY(renderer.spacing.staffSeparation)
 				var staffgroup = engraveStaffLine(renderer, abcLine.staffGroup, selectables, line);
 				staffgroup.line = lineOffset + line; // If there are non-music lines then the staffgroup array won't line up with the line array, so this keeps track.
 				staffgroups.push(staffgroup);
 				renderer.paper.closeGroup()
 			} else if (abcLine.nonMusic) {
+				hasNonMusic = true;
 				if (classes.shouldAddClasses)
 					groupClasses.klass = "abcjs-non-music"
 				renderer.paper.openGroup(groupClasses)
