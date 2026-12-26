@@ -196,6 +196,37 @@ describe("Automatic line wrapping", function() {
 		doWrapTestContents(abcVoicesShareStaff, expectedVoicesShareStaff, 300);
 	})
 
+	it("wraps a key change without repeating it at source line breaks", function() {
+		var abc = "X:1\nM:4/4\nL:1/4\nK:D\nz4|z4|\nK:G\nz4|z4|z4|\nz4|z4|z4|\n";
+		var tune = abcjs.renderAbc("paper", abc, {
+			add_classes: true,
+			staffwidth: 340,
+			wrap: { preferredMeasuresPerLine: 4, minSpacing: 1, maxSpacing: 2 }
+		})[0];
+		chai.assert.deepEqual(tune.lines.map(function(line) { return line.staff[0].key.root; }), ["D", "G"]);
+		// One signature per system, plus the change to G in the first system.
+		chai.assert.equal(document.querySelectorAll("#paper .abcjs-key-signature").length, 3);
+	})
+
+	it("keeps inline key changes between bars when joining lines", function() {
+		var abc = "X:1\nM:4/4\nL:1/4\nK:D\nz4|[K:G]z4|\nz4|[K:D]z4|\nz4|\n";
+		var voice = abcjs.parseOnly(abc)[0].deline()[0].staff[0].voices[0];
+		var keys = voice.filter(function(el) { return el.el_type === "key"; });
+		chai.assert.deepEqual(keys.map(function(key) { return key.root; }), ["G", "D"]);
+		chai.assert.equal(keys[0].accidentals[0].acc, "natural");
+	})
+
+	it("adds a key change only to the voice missing it", function() {
+		var abc = "X:1\nM:4/4\nL:1/4\n%%score (1 2)\nK:D\nV:1\nz4|\nV:2\nz4|\nK:G\nV:1\nz4|\nV:2\nz4|\n";
+		var tune = abcjs.parseOnly(abc)[0];
+		var voices = tune.deline()[0].staff[0].voices;
+		var keys = voices.map(function(voice) {
+			return voice.filter(function(el) { return el.el_type === "key"; }).map(function(key) { return key.root; });
+		});
+		chai.assert.deepEqual(keys, [["G"], ["G"]]);
+		chai.assert.isUndefined(tune.lines[1].staff[0].key.el_type);
+	})
+
 	it("measure-numbers", function() {
 		var visualObj = abcjs.renderAbc("paper", abcPiano, {
 			staffwidth: 500,

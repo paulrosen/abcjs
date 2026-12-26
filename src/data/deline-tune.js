@@ -26,8 +26,8 @@ function delineTune(inputLines, options) {
 							currentMeter[s] = inputStaff.meter;
 							delete inputStaff.meter;
 						}
-						if (!objEqual(inputStaff.key, currentKey[s])) {
-							addKeyToVoices(inputStaff.key, inputStaff.voices);
+						if (inputStaff.key && !sameKey(inputStaff.key, currentKey[s])) {
+							addKeyToVoices(inputStaff.key, inputStaff.voices, outputStaff.voices);
 							currentKey[s] = inputStaff.key;
 							delete inputStaff.key;
 						}
@@ -132,12 +132,29 @@ function addMeterToVoices(meter, voices) {
 	}
 }
 
-function addKeyToVoices(key, voices) {
-	key.el_type = "key";
-	key.startChar = -1;
-	key.endChar = -1;
+function sameKey(key, previous) {
+	if (!previous || key.root !== previous.root || key.acc !== previous.acc || key.mode !== previous.mode)
+		return false;
+	// Cancellation naturals only appear at the change, not on subsequent lines.
+	function accidentals(k) {
+		return k.accidentals.filter(function(a) { return a.acc !== "natural"; })
+			.map(function(a) { return [a.note, a.acc]; });
+	}
+	return objEqual(accidentals(key), accidentals(previous));
+}
+
+function lastKey(voice) {
+	for (var i = voice.length - 1; i >= 0; i--) {
+		if (voice[i].el_type === "key" || voice[i].el_type === "keySignature")
+			return voice[i];
+	}
+}
+
+function addKeyToVoices(key, voices, outputVoices) {
 	for (var i = 0; i < voices.length; i++) {
-		voices[i].unshift(key);
+		// A K: field can already be in one voice of the preceding line.
+		if (!sameKey(key, lastKey(outputVoices[i] || [])))
+			voices[i].unshift(Object.assign({}, key, { el_type: "key", startChar: -1, endChar: -1 }));
 	}
 }
 
