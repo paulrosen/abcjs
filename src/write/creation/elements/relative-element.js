@@ -86,17 +86,14 @@ RelativeElement.prototype.getChordDim = function () {
 	if (!this.chordHeightAbove && !this.chordHeightBelow)
 		return null;
 	// Chords are centered, annotations are left justified.
-	// NOTE: the font reports extra space to the left and right anyway, so there is a built in margin.
-	// We add a little margin so that items can't touch - we use half the font size as the margin, so that is 1/4 on each side.
-	// if there is only one character that we're printing, use half of that margin.
-	// var margin = this.dim.font.size/4;
-	// if (this.c.length === 1)
-	// 	margin = margin / 2;
+	// Leave space on both sides of below-staff annotations, less for single characters.
 	var margin = 0;
+	if (this.type === "text" && this.chordHeightBelow)
+		margin = this.dim.font.size / (this.c.length === 1 ? 16 : 8);
 
 	var offset = this.type === "chord" ? this.realWidth / 2 : 0;
 	var left = this.x - offset - margin;
-	var right = left + this.realWidth + margin;
+	var right = this.x - offset + this.realWidth + margin;
 	return { left: left, right: right };
 };
 

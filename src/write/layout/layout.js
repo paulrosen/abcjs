@@ -1,4 +1,4 @@
-var layoutVoice = require('./voice');
+var layoutVoices = require('./voice');
 var setUpperAndLowerElements = require('./set-upper-and-lower-elements');
 var layoutStaffGroup = require('./staff-group');
 var getLeftEdgeOfStaff = require('./get-left-edge-of-staff');
@@ -35,8 +35,7 @@ var layout = function (renderer, abctune, width, space, expandToWidest, timeBase
 	for (i = 0; i < abctune.lines.length; i++) {
 		abcLine = abctune.lines[i];
 		if (abcLine.staffGroup && abcLine.staffGroup.voices) {
-			for (var j = 0; j < abcLine.staffGroup.voices.length; j++)
-				layoutVoice(abcLine.staffGroup.voices[j]);
+			layoutVoices(abcLine.staffGroup);
 			setUpperAndLowerElements(renderer, abcLine.staffGroup);
 		}
 	}

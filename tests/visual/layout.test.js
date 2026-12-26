@@ -332,6 +332,29 @@ K:Gmaj
 		doCollidingNotesTest(abcNotCollision2, expectedNotCollision2)
 	})
 
+	it("below-staff annotations leave a gap within a voice", function() {
+		var abc = 'X:1\n%%annotationfont Arial 9\nM:2/4\nL:1/8\nK:C\n"_1"C/"_e"D/"_and"E/"_a"F/ "_2"G/"_e"A/"_and"B/"_a"c/ |';
+		abcjs.renderAbc("paper", abc, { add_classes: true });
+		var labels = document.querySelectorAll("#paper .abcjs-annotation");
+		chai.assert.equal(labels[0].getBBox().y, labels[1].getBBox().y);
+		chai.assert.notEqual(labels[2].getBBox().y, labels[3].getBBox().y);
+	});
+
+	it("below-staff annotations share lanes across voices", function() {
+		var abc = 'X:1\nM:4/4\nL:1/4\nK:C\n%%score (M C)\nV:M\n"_whole step"C D "_half step"E F |\nV:C\n"_1"x "_2"x "_3"x "_4"x |';
+		var tune = abcjs.renderAbc("paper", abc, { add_classes: true })[0];
+		var labels = document.querySelectorAll("#paper .abcjs-annotation");
+		chai.assert.notEqual(labels[0].getBBox().y, labels[2].getBBox().y);
+		chai.assert.notEqual(labels[1].getBBox().y, labels[4].getBBox().y);
+		chai.assert.equal(tune.lines[0].staffGroup.staffs[0].specialY.chordLines.below, 2);
+	});
+
+	it("below-staff annotations reuse a lane on alternating beats", function() {
+		var abc = 'X:1\nM:4/4\nL:1/4\nK:C\n%%score (M C)\nV:M\n"_1"C D "_3"E F |\nV:C\nx "_2"x x "_4"x |';
+		var tune = abcjs.renderAbc("paper", abc)[0];
+		chai.assert.equal(tune.lines[0].staffGroup.staffs[0].specialY.chordLines.below, 1);
+	});
+
 	it("chord-layout", function() {
 		doChordLayoutTest(abcChordLayout, expectedChordLayout)
 	})

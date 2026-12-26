@@ -13,7 +13,6 @@ var layoutVoice = function (voice) {
 			}
 		}
 	}
-	voice.staff.specialY.chordLines = setLaneForChord(voice.children);
 
 	// Now we can layout the triplets
 	for (i = 0; i < voice.otherchildren.length; i++) {
@@ -51,8 +50,6 @@ function moveDecorations(beam) {
 }
 
 function placeInLane(rightMost, relElem) {
-	// These items are centered so figure the coordinates accordingly.
-	// The font reports some extra space so the margin is built in.
 	var xCoords = relElem.getChordDim();
 	if (xCoords) {
 		for (var i = 0; i < rightMost.length; i++) {
@@ -134,4 +131,21 @@ function yAtNote(element, beam) {
 }
 
 
-module.exports = layoutVoice;
+function layoutVoices(staffGroup) {
+	for (var i = 0; i < staffGroup.voices.length; i++)
+		layoutVoice(staffGroup.voices[i]);
+
+	for (var j = 0; j < staffGroup.staffs.length; j++) {
+		var staff = staffGroup.staffs[j];
+		var elements = staffGroup.voices[staff.voices[0]].children;
+		if (staff.voices.length > 1) {
+			// Lane placement needs all voices on this staff in left-to-right order.
+			for (var v = 1; v < staff.voices.length; v++)
+				elements = elements.concat(staffGroup.voices[staff.voices[v]].children);
+			elements.sort(function (a, b) { return a.x - b.x; });
+		}
+		staff.specialY.chordLines = setLaneForChord(elements);
+	}
+}
+
+module.exports = layoutVoices;
