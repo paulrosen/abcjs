@@ -3,6 +3,7 @@
 var AbsoluteElement = require('./elements/absolute-element');
 var BeamElem = require('./elements/beam-element');
 var BraceElem = require('./elements/brace-element');
+var countVisibleVoices = require('../../data/count-visible-voices');
 var createClef = require('./create-clef');
 var createKeySignature = require('./create-key-signature');
 var createNoteHead = require('./create-note-head');
@@ -141,8 +142,9 @@ AbstractEngraver.prototype.createABCLine = function (staffs, tempo, l) {
 AbstractEngraver.prototype.createABCStaff = function (staffgroup, abcstaff, tempo, s, l) {
 	// If the tempo is passed in, then the first element should get the tempo attached to it.
 	staffgroup.getTextSize.updateFonts(abcstaff);
+	var visibleVoices = countVisibleVoices(abcstaff.voices);
 	for (var v = 0; v < abcstaff.voices.length; v++) {
-		var voice = new VoiceElement(v, abcstaff.voices.length);
+		var voice = new VoiceElement(v, visibleVoices);
 		if (v === 0) {
 			voice.barfrom = (abcstaff.connectBarLines === "start" || abcstaff.connectBarLines === "continue");
 			voice.barto = (abcstaff.connectBarLines === "continue" || abcstaff.connectBarLines === "end");
