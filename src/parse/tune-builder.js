@@ -1,4 +1,5 @@
 var parseKeyVoice = require('../parse/abc_parse_key_voice');
+var countVisibleVoices = require('../data/count-visible-voices');
 //var parseCommon = require('../parse/abc_common');
 //var parseDirective = require('./abc_parse_directive');
 
@@ -99,8 +100,10 @@ var TuneBuilder = function (tune) {
 		// Remove the temporary working variables
 		for (i = 0; i < tune.lines.length; i++) {
 			if (tune.lines[i].staff) {
-				for (s = 0; s < tune.lines[i].staff.length; s++)
+				for (s = 0; s < tune.lines[i].staff.length; s++) {
 					delete tune.lines[i].staff[s].workingClef;
+					setDefaultStems(tune.lines[i].staff[s].voices);
+				}
 			}
 		}
 
@@ -962,6 +965,15 @@ function setLineFont(tune, type, font) {
 	tune.runningFonts[type] = font;
 }
 
+function setDefaultStems(voices) {
+	if (countVisibleVoices(voices) < 2) return;
+	for (var v = 0; v < voices.length; v++) {
+		var voice = voices[v];
+		if (voice.length && !voice.some(function (elem) { return elem.el_type === 'stem'; }))
+			voice.unshift({ el_type: 'stem', direction: v === 0 ? 'up' : 'down' });
+	}
+}
+
 function createVoice(self, tune, params) {
 	//console.log("createVoice", params)
 	var thisStaff = tune.lines[tune.lineNum].staff[tune.staffNum];
@@ -973,20 +985,6 @@ function createVoice(self, tune, params) {
 		self.appendElement('style', null, null, { head: params.style });
 	if (params.stem)
 		self.appendElement('stem', null, null, { direction: params.stem });
-	else if (tune.voiceNum > 0) {
-		if (thisStaff.voices[0] !== undefined) {
-			var found = false;
-			for (var i = 0; i < thisStaff.voices[0].length; i++) {
-				if (thisStaff.voices[0].el_type === 'stem')
-					found = true;
-			}
-			if (!found) {
-				var stem = { el_type: 'stem', direction: 'up' };
-				thisStaff.voices[0].splice(0, 0, stem);
-			}
-		}
-		self.appendElement('stem', null, null, { direction: 'down' });
-	}
 	if (params.scale)
 		self.appendElement('scale', null, null, { size: params.scale });
 	if (params.color)

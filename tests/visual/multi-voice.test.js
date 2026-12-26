@@ -1,5 +1,39 @@
 describe("Multi-voice", function () {
 
+	function renderVoices(top, bottom, options) {
+		var abc = "M:4/4\nL:1/4\nK:C\n%%score (Top Bottom)\nV:Top" + (options || '') + "\n" + top + "\nV:Bottom\n" + bottom
+		return abcjs.renderAbc("paper", abc)[0].lines[0].staffGroup.voices
+	}
+
+	it('keeps single-voice layout with an invisible counting voice', function () {
+		var voices = renderVoices('c d e z | (C D E F) |', '"_1"x "_2"x "_3"x "_4"x | x4 |')
+		var notes = voices[0].children.filter(function (el) { return el.type === 'note' })
+		var rest = voices[0].children.find(function (el) { return el.type === 'rest' })
+		var slur = voices[0].otherchildren.find(function (el) { return el.anchor1 })
+		chai.assert.equal(notes[0].heads[0].stemDir, 'down')
+		chai.assert.equal(rest.abcelem.averagepitch, 7)
+		chai.assert.isFalse(slur.above)
+		chai.assert.include(document.getElementById('paper').textContent, '1234')
+	})
+
+	it('uses automatic stems when the first voice is invisible', function () {
+		var voices = renderVoices('x4 |', 'C D E F |')
+		var note = voices[1].children.find(function (el) { return el.type === 'note' })
+		chai.assert.equal(note.heads[0].stemDir, 'up')
+	})
+
+	it('keeps explicit stems with an invisible counting voice', function () {
+		var voices = renderVoices('c d e z |', 'x4 |', ' stem=up')
+		var note = voices[0].children.find(function (el) { return el.type === 'note' })
+		chai.assert.equal(note.heads[0].stemDir, 'up')
+	})
+
+	it('counts visible rests mixed with invisible rests', function () {
+		var voices = renderVoices('c d e z |', 'x2 z2 |')
+		var note = voices[0].children.find(function (el) { return el.type === 'note' })
+		chai.assert.equal(note.heads[0].stemDir, 'up')
+	})
+
 	var abcTripletBrackets = "K:C\n" +
 		"%%score (Top Bottom)\n" +
 		"V:Top\n" +
